@@ -1,0 +1,161 @@
+import 'dart:math';
+
+import 'app_data.dart';
+import 'models.dart';
+
+class PlannedReminder {
+  const PlannedReminder({
+    required this.id,
+    required this.at,
+    required this.title,
+    required this.body,
+    this.slot,
+  });
+
+  final int id;
+  final DateTime at;
+  final String title;
+  final String body;
+
+  /// The scheduled time it is about, or null for the "open the app" notice.
+  final DateTime? slot;
+}
+
+class ReminderPlan {
+  const ReminderPlan(this.reminders, this.openSlots);
+  final List<PlannedReminder> reminders;
+
+  /// Recent times with unanswered doses. Alerts on screen for any other time
+  /// are out of date.
+  final Set<DateTime> openSlots;
+}
+
+/// iOS keeps at most 64 pending notifications per app and silently drops the
+/// rest, so this decides which ones to register. One is held back for the
+/// "open the app" notice.
+const maxPending = 63;
+const _maxNudges = 20;
+const _horizonDays = 365;
+const keepAliveId = 1;
+
+/// Stable per scheduled time, so scheduling again replaces instead of adding.
+int reminderId(DateTime slot, int step) =>
+    DateTime.utc(
+          slot.year,
+          slot.month,
+          slot.day,
+          slot.hour,
+          slot.minute,
+        ).millisecondsSinceEpoch ~/
+        60000 *
+        4 +
+    step;
+
+ReminderPlan planReminders(AppData data, DateTime now) {
+  final s = data.settings;
+  final today = dayOf(now);
+  final openSlots = <DateTime>{};
+  final first = <PlannedReminder>[];
+  final nudges = <PlannedReminder>[];
+  var truncated = false;
+
+  // Yesterday is included for a late-evening dose still being chased.
+  for (var i = -1; i < _horizonDays && !truncated; i++) {
+    final bySlot = <DateTime, List<Dose>>{};
+    for (final dose in data.dosesOn(addDays(today, i))) {
+      if (dose.isOpen) (bySlot[dose.slot] ??= []).add(dose);
+    }
+    for (final MapEntry(key: slot, value: doses) in bySlot.entries) {
+      if (i <= 0) openSlots.add(slot);
+      final start = data.snoozes[slot] ?? slot;
+      if (start.isAfter(now)) {
+        if (first.length == maxPending) {
+          truncated = true;
+          break;
+        }
+        first.add(_reminder(doses, slot, start, 0, s));
+      }
+      if (start.isAfter(now.add(const Duration(hours: 24)))) continue;
+      for (var n = 1; n <= min(s.nudges, 3); n++) {
+        final at = start.add(Duration(minutes: n * s.nudgeMinutes));
+        if (at.isAfter(now)) nudges.add(_reminder(doses, slot, at, n, s));
+      }
+    }
+  }
+
+  int byTime(PlannedReminder a, PlannedReminder b) => a.at.compareTo(b.at);
+  first.sort(byTime);
+  nudges.sort(byTime);
+  final keptNudges = nudges.take(_maxNudges).toList();
+  final room = maxPending - keptNudges.length;
+  final kept = first.take(room).toList();
+  final continues =
+      truncated ||
+      first.length > room ||
+      data.meds.values.any(
+        (m) =>
+            !m.paused &&
+            m.frequency != Frequency.asNeeded &&
+            (m.endDate == null ||
+                m.endDate!.isAfter(addDays(today, _horizonDays))),
+      );
+  return ReminderPlan(
+    [
+      ...kept,
+      ...keptNudges,
+      if (continues && kept.isNotEmpty)
+        PlannedReminder(
+          id: keepAliveId,
+          at: kept.last.at.add(const Duration(minutes: 1)),
+          title: 'Open Pill Reminder to keep your reminders on',
+          body:
+              'This was the last one set up on this phone. '
+              'Opening the app sets up the next ones.',
+        ),
+    ]..sort(byTime),
+    openSlots,
+  );
+}
+
+PlannedReminder _reminder(
+  List<Dose> doses,
+  DateTime slot,
+  DateTime at,
+  int step,
+  Settings s,
+) {
+  final late = step > 0;
+  final one = doses.length == 1;
+  final String title;
+  String body;
+  if (s.hideNames) {
+    title = late ? 'Still to take' : 'Time for your medication';
+    body = one ? '1 medication' : '${doses.length} medications';
+  } else {
+    title = one
+        ? '${late ? 'Still to take' : 'Time to take'}: ${doses.single.name}'
+        : late
+        ? 'Still to take: ${doses.length} medications'
+        : 'Time for ${doses.length} medications';
+    body = one
+        ? [
+            doses.single.quantity,
+            if (doses.single.med?.instructions.isNotEmpty ?? false)
+              doses.single.med!.instructions,
+          ].join(' · ')
+        : doses.map((d) => '${d.name} (${d.quantity})').join(', ');
+    final low = [
+      for (final d in doses)
+        if (d.med?.needsRefill ?? false)
+          '${d.name}: ${d.med!.form.quantity(d.med!.stock!)} left',
+    ];
+    if (low.isNotEmpty) body += '\nRefill soon. ${low.join(', ')}.';
+  }
+  return PlannedReminder(
+    id: reminderId(slot, step),
+    at: at,
+    title: title,
+    body: body,
+    slot: slot,
+  );
+}
