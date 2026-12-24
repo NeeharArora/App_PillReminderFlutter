@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math';
 
 import 'models.dart';
@@ -28,6 +29,10 @@ class Dose {
 
   /// Still waiting for an answer. A missed dose can be answered late.
   bool get isOpen => status == null || status == DoseStatus.missed;
+
+  /// Open, and the medication is still in use. Reminders stop, and a button on
+  /// a shared alert no longer counts, once it is paused or deleted.
+  bool get isDue => isOpen && med != null && !med!.paused;
 }
 
 /// Everything the app stores, and the rules that change it. It knows nothing
@@ -40,17 +45,26 @@ class AppData {
     Map<DateTime, DateTime>? snoozes,
     this.settings = const Settings(),
   }) : meds = meds ?? {},
-       logs = logs ?? {},
-       snoozes = snoozes ?? {};
+       snoozes = snoozes ?? {} {
+    logs?.values.forEach(_put);
+  }
 
   final Map<String, Medication> meds;
-  final Map<String, DoseLog> logs;
+  final _logs = <String, DoseLog>{};
+  final _logsByDay = <DateTime, Map<String, DoseLog>>{};
+
+  /// Read only: changes go through the methods below, which keep the day index
+  /// and the supply right.
+  late final Map<String, DoseLog> logs = UnmodifiableMapView(_logs);
 
   /// Scheduled time → when to remind again.
   final Map<DateTime, DateTime> snoozes;
   Settings settings;
 
   // ---- Reading ----
+
+  Iterable<DoseLog> _logsOn(DateTime day) =>
+      _logsByDay[dayOf(day)]?.values ?? const [];
 
   static bool runsOn(Medication m, DateTime day) {
     final n = daysBetween(m.startDate, day);
@@ -59,8 +73,8 @@ class AppData {
     return switch (m.frequency) {
       Frequency.daily => true,
       Frequency.weekdays => m.weekdays.contains(day.weekday),
-      Frequency.interval => n % m.intervalDays == 0,
-      Frequency.cycle => n % (m.cycleOn + m.cycleOff) < m.cycleOn,
+      Frequency.interval => n % max(1, m.intervalDays) == 0,
+      Frequency.cycle => n % max(1, m.cycleOn + m.cycleOff) < m.cycleOn,
       Frequency.asNeeded => false,
     };
   }
@@ -91,8 +105,8 @@ class AppData {
         );
       }
     }
-    for (final log in logs.values) {
-      if (log.asNeeded || log.day != d) continue;
+    for (final log in _logsOn(d)) {
+      if (log.asNeeded) continue;
       result[log.key] = Dose(
         medId: log.medId,
         name: log.name,
@@ -110,21 +124,19 @@ class AppData {
   }
 
   List<DoseLog> asNeededOn(DateTime day) =>
-      logs.values.where((l) => l.asNeeded && l.day == dayOf(day)).toList()
+      _logsOn(day).where((l) => l.asNeeded).toList()
         ..sort((a, b) => a.at.compareTo(b.at));
 
   /// Taken and total scheduled doses over [days] days ending at [now].
   /// Doses still open today are left out: they are not missed yet.
   ({int taken, int total}) adherence(DateTime now, int days, {String? medId}) {
-    final from = addDays(dayOf(now), 1 - days);
     var taken = 0, total = 0;
-    for (final l in logs.values) {
-      if (l.asNeeded || l.day.isBefore(from) || l.day.isAfter(dayOf(now))) {
-        continue;
+    for (var i = 0; i < days; i++) {
+      for (final l in _logsOn(addDays(now, -i))) {
+        if (l.asNeeded || (medId != null && l.medId != medId)) continue;
+        total++;
+        if (l.status == DoseStatus.taken) taken++;
       }
-      if (medId != null && l.medId != medId) continue;
-      total++;
-      if (l.status == DoseStatus.taken) taken++;
     }
     return (taken: taken, total: total);
   }
@@ -152,6 +164,17 @@ class AppData {
 
   // ---- Changing ----
 
+  void _put(DoseLog log) {
+    _logs[log.key] = log;
+    (_logsByDay[log.day] ??= {})[log.key] = log;
+  }
+
+  DoseLog? _remove(String key) {
+    final log = _logs.remove(key);
+    if (log != null) _logsByDay[log.day]?.remove(key);
+    return log;
+  }
+
   /// Writes unanswered doses before [until] to the log as missed, then moves
   /// the live schedule's start to [until].
   void _close(Medication m, DateTime until) {
@@ -163,10 +186,9 @@ class AppData {
     ) {
       for (final slot in slotsOn(m, day)) {
         if (!slot.isBefore(until)) continue;
-        logs.putIfAbsent(
-          DoseLog.slotKey(m.id, slot),
-          () => _entry(m, DoseStatus.missed, slot, slot),
-        );
+        if (!_logs.containsKey(DoseLog.slotKey(m.id, slot))) {
+          _put(_entry(m, DoseStatus.missed, slot, slot));
+        }
       }
     }
     meds[m.id] = m.copyWith(scheduleFrom: until);
@@ -181,7 +203,8 @@ class AppData {
 
   /// Adds or replaces a medication. With [scheduleChanged] the new schedule
   /// starts now, less the doses already answered today: moving a once-a-day
-  /// 08:00 dose to 21:00 after taking it must not ask for a second one.
+  /// 08:00 dose to 21:00 after taking it must not ask for a second one. If the
+  /// 08:00 dose is still unanswered, 21:00 takes its place.
   void saveMedication(
     Medication m,
     DateTime now, {
@@ -192,28 +215,48 @@ class AppData {
       meds[m.id] = m.copyWith(scheduleFrom: floorMinute(now));
       return;
     }
-    if (!scheduleChanged) {
-      meds[m.id] = m.copyWith(scheduleFrom: old.scheduleFrom);
-      return;
+    var from = old.scheduleFrom;
+    var replaced = 0;
+    if (scheduleChanged) {
+      _close(old, now);
+      (from, replaced) = _startOf(m, now);
     }
-    _close(old, now);
+    meds[m.id] = m.copyWith(scheduleFrom: from);
+
+    // What is still open today follows the new name and amount.
+    final open = _today(m.id, now).where((l) => l.status == DoseStatus.missed);
+    for (final log in open.toList()..sort((a, b) => a.at.compareTo(b.at))) {
+      if (replaced-- > 0) {
+        _remove(log.key);
+      } else {
+        _put(_entry(m, DoseStatus.missed, log.slot, log.slot!));
+      }
+    }
+  }
+
+  Iterable<DoseLog> _today(String medId, DateTime now) =>
+      _logsOn(now).where((l) => l.medId == medId && !l.asNeeded);
+
+  /// When the edited schedule [m] starts, and how many of today's unanswered
+  /// doses its remaining times replace.
+  (DateTime, int) _startOf(Medication m, DateTime now) {
     var from = now;
-    final answered = logs.values
-        .where(
-          (l) =>
-              l.medId == m.id &&
-              !l.asNeeded &&
-              l.day == dayOf(now) &&
-              l.status != DoseStatus.missed,
-        )
-        .length;
-    final today = _allSlots(m, dayOf(now));
+    final logged = _today(m.id, now).length;
+    final answered = _today(
+      m.id,
+      now,
+    ).where((l) => l.status != DoseStatus.missed).length;
+    final today = _allSlots(m, now);
     if (answered > 0 && today.isNotEmpty) {
       final last = today[min(answered, today.length) - 1];
       final after = last.add(const Duration(minutes: 1));
       if (after.isAfter(from)) from = after;
     }
-    meds[m.id] = m.copyWith(scheduleFrom: from);
+    final left = today
+        .where((s) => !s.isBefore(from))
+        .where((s) => !_logs.containsKey(DoseLog.slotKey(m.id, s)))
+        .length;
+    return (from, min(left, max(0, logged + left - today.length)));
   }
 
   void setPaused(String medId, bool paused, DateTime now) {
@@ -249,51 +292,57 @@ class AppData {
     deducted: deducted,
   );
 
+  /// Stops 0.1 + 0.2 style remainders from building up in the supply.
+  static double _round(double n) => (n * 10000).roundToDouble() / 10000;
+
   double _deduct(Medication? m) {
     if (m?.stock == null) return 0;
     final used = min(m!.stock!, m.amount);
-    meds[m.id] = m.copyWith(stock: m.stock! - used);
+    meds[m.id] = m.copyWith(stock: _round(m.stock! - used));
     return used;
   }
 
   void _putBack(DoseLog log) {
     final m = meds[log.medId];
     if (m?.stock == null || log.deducted == 0) return;
-    meds[m!.id] = m.copyWith(stock: m.stock! + log.deducted);
+    meds[m!.id] = m.copyWith(stock: _round(m.stock! + log.deducted));
   }
 
   /// Records an answer for a scheduled dose, replacing any earlier answer.
   void answer(Dose dose, DoseStatus status, DateTime at) {
     if (dose.log != null) _putBack(dose.log!);
-    final log = DoseLog(
-      medId: dose.medId,
-      name: dose.name,
-      quantity: dose.quantity,
-      color: dose.color,
-      slot: dose.slot,
-      status: status,
-      at: at,
-      deducted: status == DoseStatus.taken ? _deduct(meds[dose.medId]) : 0,
+    _put(
+      DoseLog(
+        medId: dose.medId,
+        name: dose.name,
+        quantity: dose.quantity,
+        color: dose.color,
+        slot: dose.slot,
+        status: status,
+        at: at,
+        deducted: status == DoseStatus.taken ? _deduct(meds[dose.medId]) : 0,
+      ),
     );
-    logs[log.key] = log;
   }
 
   void undo(Dose dose, DateTime now) {
     final log = dose.log;
     if (log == null) return;
     _putBack(log);
-    logs.remove(log.key);
+    _remove(log.key);
     final m = meds[dose.medId];
     // Before scheduleFrom only the log knows about the dose, so keep it there.
     if (m == null || m.paused || dose.slot.isBefore(m.scheduleFrom)) {
-      logs[log.key] = DoseLog(
-        medId: log.medId,
-        name: log.name,
-        quantity: log.quantity,
-        color: log.color,
-        slot: log.slot,
-        status: DoseStatus.missed,
-        at: log.slot!,
+      _put(
+        DoseLog(
+          medId: log.medId,
+          name: log.name,
+          quantity: log.quantity,
+          color: log.color,
+          slot: log.slot,
+          status: DoseStatus.missed,
+          at: log.slot!,
+        ),
       );
     }
   }
@@ -301,25 +350,32 @@ class AppData {
   void takeAsNeeded(String medId, DateTime at) {
     final m = meds[medId];
     if (m == null) return;
-    final log = _entry(m, DoseStatus.taken, null, at, _deduct(m));
-    logs[log.key] = log;
+    _put(_entry(m, DoseStatus.taken, null, at, _deduct(m)));
   }
 
   void removeAsNeeded(DoseLog log) {
-    if (logs.remove(log.key) != null) _putBack(log);
+    final removed = _remove(log.key);
+    if (removed != null) _putBack(removed);
   }
 
   void refill(String medId, double quantity) {
     final m = meds[medId];
     if (m == null) return;
-    meds[medId] = m.copyWith(stock: (m.stock ?? 0) + quantity);
+    meds[medId] = m.copyWith(stock: _round((m.stock ?? 0) + quantity));
   }
 
-  void snooze(DateTime slot, DateTime now) =>
-      snoozes[slot] = now.add(Duration(minutes: settings.snoozeMinutes));
+  /// Only for a dose that is already due: snoozing a later one would move its
+  /// reminder forward.
+  void snooze(DateTime slot, DateTime now) {
+    final until = now.add(Duration(minutes: settings.snoozeMinutes));
+    final current = snoozes[slot];
+    if (slot.isAfter(now) || (current?.isAfter(until) ?? false)) return;
+    snoozes[slot] = until;
+  }
 
-  /// Applies a notification button to every open dose at that time. Applying
-  /// the same action twice changes nothing.
+  /// Applies a notification button to every due dose at that time. Applying
+  /// the same action twice changes nothing, and answered doses stay as they
+  /// are: the answer in the app may be newer.
   void applyAction(ReminderAction a) {
     if (a.kind == ActionKind.snooze) {
       snooze(a.slot, a.at);
@@ -329,20 +385,74 @@ class AppData {
         ? DoseStatus.taken
         : DoseStatus.skipped;
     for (final dose in dosesOn(a.slot)) {
-      if (dose.slot == a.slot && dose.isOpen) answer(dose, status, a.at);
+      if (dose.slot == a.slot && dose.isDue) answer(dose, status, a.at);
     }
   }
 
   Map<String, Object?> toJson() => {
     'version': 1,
     'meds': [for (final m in meds.values) m.toJson()],
-    'logs': [for (final l in logs.values) l.toJson()],
+    'logs': _logsToJson(),
     'snoozes': {
       for (final e in snoozes.entries)
         e.key.toIso8601String(): e.value.toIso8601String(),
     },
     'settings': settings.toJson(),
   };
+
+  /// Years of doses have to stay small, because iOS preferences are not made
+  /// for more than about 4 MB. So the text is stored once per group and each
+  /// dose is one short row: scheduled time, status, answer time, units used.
+  List<Object?> _logsToJson() {
+    final groups = <(String, String, String, int), List<Object?>>{};
+    for (final l in _logs.values) {
+      (groups[(l.medId, l.name, l.quantity, l.color)] ??= []).add([
+        l.slot == null ? null : _toWall(l.slot!) ~/ _minute,
+        l.status.index,
+        if (l.at != l.slot || l.deducted != 0) _toWall(l.at),
+        if (l.deducted != 0) l.deducted,
+      ]);
+    }
+    return [
+      for (final MapEntry(key: (id, name, quantity, color), value: rows)
+          in groups.entries)
+        {
+          'medId': id,
+          'name': name,
+          'quantity': quantity,
+          'color': color,
+          'doses': rows,
+        },
+    ];
+  }
+
+  static const _minute = 60000000;
+
+  /// The clock face as a number, whatever the time zone.
+  static int _toWall(DateTime t) => DateTime.utc(
+    t.year,
+    t.month,
+    t.day,
+    t.hour,
+    t.minute,
+    t.second,
+    t.millisecond,
+    t.microsecond,
+  ).microsecondsSinceEpoch;
+
+  static DateTime _fromWall(int n) {
+    final t = DateTime.fromMicrosecondsSinceEpoch(n, isUtc: true);
+    return DateTime(
+      t.year,
+      t.month,
+      t.day,
+      t.hour,
+      t.minute,
+      t.second,
+      t.millisecond,
+      t.microsecond,
+    );
+  }
 
   factory AppData.fromJson(Map<String, dynamic> j) {
     final data = AppData(
@@ -352,9 +462,24 @@ class AppData {
       final med = Medication.fromJson(m as Map<String, dynamic>);
       data.meds[med.id] = med;
     }
-    for (final l in j['logs'] as List) {
-      final log = DoseLog.fromJson(l as Map<String, dynamic>);
-      data.logs[log.key] = log;
+    for (final group in (j['logs'] as List).cast<Map<String, dynamic>>()) {
+      for (final row in (group['doses'] as List).cast<List<dynamic>>()) {
+        final slot = row[0] == null
+            ? null
+            : _fromWall((row[0] as int) * _minute);
+        data._put(
+          DoseLog(
+            medId: group['medId'] as String,
+            name: group['name'] as String,
+            quantity: group['quantity'] as String,
+            color: group['color'] as int,
+            slot: slot,
+            status: DoseStatus.values[row[1] as int],
+            at: row.length > 2 ? _fromWall(row[2] as int) : slot!,
+            deducted: row.length > 3 ? (row[3] as num).toDouble() : 0,
+          ),
+        );
+      }
     }
     (j['snoozes'] as Map<String, dynamic>).forEach(
       (k, v) => data.snoozes[DateTime.parse(k)] = DateTime.parse(v as String),

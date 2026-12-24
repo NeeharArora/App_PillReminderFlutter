@@ -10,30 +10,59 @@ import 'app_data.dart';
 class Storage {
   final _prefs = SharedPreferencesAsync();
   static const _dataKey = 'data_v1';
-  static const _unreadableKey = 'data_unreadable';
+  static const _unreadablePrefix = 'data_unreadable_';
   static const _actionPrefix = 'action_';
 
+  /// The record as last read or written here.
+  String? _raw;
+
+  /// True when the last [load] found a record it could not read.
+  bool unreadable = false;
+
   Future<AppData> load() async {
-    final raw = await _prefs.getString(_dataKey);
+    final raw = _raw = await _prefs.getString(_dataKey);
+    unreadable = false;
     if (raw == null) return AppData();
     try {
       return AppData.fromJson(jsonDecode(raw) as Map<String, dynamic>);
     } catch (_) {
-      // Keep the original: the next save would otherwise destroy it.
-      await _prefs.setString(_unreadableKey, raw);
+      unreadable = true;
+      await _keep(raw);
       return AppData();
     }
   }
 
-  Future<void> save(AppData data) =>
-      _prefs.setString(_dataKey, jsonEncode(data.toJson()));
+  /// Copies an unreadable record: the next save would otherwise destroy it.
+  Future<void> _keep(String raw) async {
+    var n = 0;
+    for (; ; n++) {
+      final copy = await _prefs.getString('$_unreadablePrefix$n');
+      if (copy == raw) return;
+      if (copy == null) break;
+    }
+    await _prefs.setString('$_unreadablePrefix$n', raw);
+  }
+
+  /// True when the record is no longer the one last read or written here. That
+  /// includes a first read before the phone was unlocked, when iOS reports
+  /// existing preferences as missing.
+  Future<bool> changedElsewhere() async =>
+      await _prefs.getString(_dataKey) != _raw;
+
+  Future<void> save(AppData data) async {
+    final raw = jsonEncode(data.toJson());
+    if (raw == (_raw ?? jsonEncode(AppData().toJson()))) return;
+    await _prefs.setString(_dataKey, raw);
+    _raw = raw;
+  }
 
   Future<void> addAction(ReminderAction a) => _prefs.setString(
     '$_actionPrefix${a.at.microsecondsSinceEpoch}',
     jsonEncode(a.toJson()),
   );
 
-  /// Waiting actions, oldest first.
+  /// Waiting actions, oldest first. One that can't be read is dropped, so it
+  /// can't block every later change.
   Future<Map<String, ReminderAction>> pendingActions() async {
     final keys =
         (await _prefs.getKeys())
@@ -43,10 +72,13 @@ class Storage {
     final result = <String, ReminderAction>{};
     for (final k in keys) {
       final raw = await _prefs.getString(k);
-      if (raw != null) {
+      if (raw == null) continue;
+      try {
         result[k] = ReminderAction.fromJson(
           jsonDecode(raw) as Map<String, dynamic>,
         );
+      } catch (_) {
+        await _prefs.remove(k);
       }
     }
     return result;

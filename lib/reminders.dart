@@ -2,8 +2,6 @@ import 'dart:ui';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:flutter_timezone/flutter_timezone.dart';
-import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'app_data.dart';
@@ -38,25 +36,44 @@ class NoReminders implements Reminders {
 
 const _category = 'dose';
 
+Future<void> _actions = Future.value();
+
 /// Runs in its own isolate when a notification button is pressed, usually
-/// with the app closed. It queues the answer for the app, then reschedules,
-/// so follow-ups stop and later reminders are topped up without opening it.
+/// with the app closed.
 @pragma('vm:entry-point')
-Future<void> onReminderAction(NotificationResponse r) async {
+Future<void> onReminderAction(NotificationResponse r) {
   WidgetsFlutterBinding.ensureInitialized();
   DartPluginRegistrant.ensureInitialized();
   final kind = ActionKind.values.asNameMap()[r.actionId];
   final slot = DateTime.tryParse(r.payload ?? '');
-  if (kind == null || slot == null) return;
+  if (kind == null || slot == null) return Future.value();
+  final action = ReminderAction(kind, slot, DateTime.now());
+  // One at a time, or the slower one puts back the follow-ups of the other.
+  return _actions = _actions
+      .catchError((_) {})
+      .then((_) => handleAction(action, Storage(), LocalReminders()));
+}
 
-  final storage = Storage();
-  final now = DateTime.now();
-  await storage.addAction(ReminderAction(kind, slot, now));
-  final data = await storage.load();
-  for (final a in (await storage.pendingActions()).values) {
-    data.applyAction(a);
+/// Queues the answer for the app, then reschedules, so follow-ups stop and
+/// later reminders are topped up without opening it.
+Future<void> handleAction(
+  ReminderAction action,
+  Storage storage,
+  Reminders reminders, {
+  DateTime Function() clock = DateTime.now,
+}) async {
+  await storage.addAction(action);
+  for (var i = 0; i < 3; i++) {
+    // Queue first, then data: the app saves before it clears the queue, so the
+    // action is always in one of the two.
+    final actions = await storage.pendingActions();
+    final data = await storage.load();
+    // Nothing readable: leave the scheduled reminders alone.
+    if (data.meds.isEmpty) return;
+    actions.values.forEach(data.applyAction);
+    await reminders.sync(planReminders(data, clock()));
+    if (!await storage.changedElsewhere()) return;
   }
-  await LocalReminders().sync(planReminders(data, now));
 }
 
 class LocalReminders implements Reminders {
@@ -105,49 +122,60 @@ class LocalReminders implements Reminders {
 
   @override
   Future<void> sync(ReminderPlan plan) async {
-    tzdata.initializeTimeZones();
-    final zone = tz.getLocation(
-      (await FlutterTimezone.getLocalTimezone()).identifier,
-    );
+    Object? error;
+    StackTrace? trace;
+    // One failure must not cost the other reminders.
+    Future<void> attempt(Future<void> Function() step) async {
+      try {
+        await step();
+      } catch (e, st) {
+        error ??= e;
+        trace ??= st;
+      }
+    }
 
+    // Unwanted ones go first, or iOS could be over its limit while adding.
     final wanted = {for (final r in plan.reminders) r.id};
-    for (final p in await _plugin.pendingNotificationRequests()) {
-      if (!wanted.contains(p.id)) await _plugin.cancel(id: p.id);
-    }
+    await attempt(() async {
+      for (final p in await _plugin.pendingNotificationRequests()) {
+        if (!wanted.contains(p.id)) await _plugin.cancel(id: p.id);
+      }
+    });
     // Clear alerts already on the lock screen for doses answered since.
-    for (final a in await _plugin.getActiveNotifications()) {
-      final slot = DateTime.tryParse(a.payload ?? '');
-      final stale = slot == null || !plan.openSlots.contains(slot);
-      if (a.id != null && stale) await _plugin.cancel(id: a.id!);
-    }
+    await attempt(() async {
+      for (final a in await _plugin.getActiveNotifications()) {
+        final slot = DateTime.tryParse(a.payload ?? '');
+        final stale = slot == null || !plan.openSlots.contains(slot);
+        if (a.id != null && stale) await _plugin.cancel(id: a.id!);
+      }
+    });
 
     for (final r in plan.reminders) {
-      final t = r.at;
-      final at = tz.TZDateTime(
-        zone,
-        t.year,
-        t.month,
-        t.day,
-        t.hour,
-        t.minute,
-        t.second,
-      );
-      if (!at.isAfter(tz.TZDateTime.now(zone))) continue;
-      await _plugin.zonedSchedule(
-        id: r.id,
-        scheduledDate: at,
-        title: r.title,
-        body: r.body,
-        payload: r.slot?.toIso8601String(),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        notificationDetails: NotificationDetails(
-          iOS: DarwinNotificationDetails(
-            categoryIdentifier: r.slot == null ? null : _category,
-            threadIdentifier: r.slot?.toIso8601String(),
-            interruptionLevel: InterruptionLevel.timeSensitive,
+      if (!r.at.isAfter(DateTime.now())) continue;
+      await attempt(
+        () => _plugin.zonedSchedule(
+          id: r.id,
+          // Dart already turned the clock time into an instant with the phone's
+          // own zone rules, so no zone lookup that could fail is needed. Whole
+          // seconds, because iOS may not parse more than milliseconds.
+          scheduledDate: tz.TZDateTime.fromMillisecondsSinceEpoch(
+            tz.UTC,
+            r.at.millisecondsSinceEpoch ~/ 1000 * 1000,
+          ),
+          title: r.title,
+          body: r.body,
+          payload: r.slot?.toIso8601String(),
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+          notificationDetails: NotificationDetails(
+            iOS: DarwinNotificationDetails(
+              categoryIdentifier: r.slot == null ? null : _category,
+              threadIdentifier: r.slot?.toIso8601String(),
+              interruptionLevel: InterruptionLevel.timeSensitive,
+            ),
           ),
         ),
       );
     }
+    if (error != null) Error.throwWithStackTrace(error!, trace!);
   }
 }

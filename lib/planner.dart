@@ -63,7 +63,7 @@ ReminderPlan planReminders(AppData data, DateTime now) {
   for (var i = -1; i < _horizonDays && !truncated; i++) {
     final bySlot = <DateTime, List<Dose>>{};
     for (final dose in data.dosesOn(addDays(today, i))) {
-      if (dose.isOpen) (bySlot[dose.slot] ??= []).add(dose);
+      if (dose.isDue) (bySlot[dose.slot] ??= []).add(dose);
     }
     for (final MapEntry(key: slot, value: doses) in bySlot.entries) {
       if (i <= 0) openSlots.add(slot);

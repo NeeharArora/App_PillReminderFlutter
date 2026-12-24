@@ -26,37 +26,83 @@ class Store extends ChangeNotifier {
 
   DateTime get now => _clock();
 
+  /// Set when the saved data could not be read. The app then starts empty and
+  /// a copy of the unreadable data is kept.
+  bool dataUnreadable = false;
+  String _zone = '';
+
   Future<void> start() async {
-    data = await _storage.load();
-    await _reminders.init(onOpened: refresh);
+    await _load();
+    try {
+      await _reminders.init(onOpened: refresh);
+    } catch (e, st) {
+      _reportReminderError(e, st);
+    }
     await refresh();
   }
+
+  Future<void> _load() async {
+    _zone = _currentZone();
+    data = await _storage.load();
+    dataUnreadable = dataUnreadable || _storage.unreadable;
+  }
+
+  String _currentZone() => '${now.timeZoneName} ${now.timeZoneOffset}';
 
   /// Runs changes one at a time. Each one first takes in the notification
   /// buttons pressed since the last.
   Future<void> _run(void Function(AppData d)? change) {
     final result = _queue.then((_) async {
-      final actions = await _storage.pendingActions();
-      for (final a in actions.values) {
-        data.applyAction(a);
+      // Times in memory are fixed instants, on disk they are clock times. After
+      // a flight the ones in memory would show this morning's answered dose at
+      // another hour, and ask for it again.
+      if (_zone != _currentZone() || await _storage.changedElsewhere()) {
+        await _load();
       }
-      data.closePastDays(now);
-      change?.call(data);
-      await _storage.save(data);
-      await _storage.removeActions(actions.keys);
-      notifyListeners();
-      try {
-        await _reminders.sync(planReminders(data, now));
-        reminderError = false;
-      } catch (e, st) {
-        reminderError = true;
-        FlutterError.reportError(FlutterErrorDetails(exception: e, stack: st));
+      await _apply(change);
+      await _sync();
+      // A button pressed during the sync may have had its follow-ups put back.
+      for (var i = 0; i < 3; i++) {
+        if ((await _storage.pendingActions()).isEmpty) break;
+        await _apply(null);
+        await _sync();
       }
-      remindersAllowed = await _reminders.isAllowed();
-      notifyListeners();
     });
     _queue = result.catchError((_) {});
     return result;
+  }
+
+  Future<void> _apply(void Function(AppData d)? change) async {
+    final actions = await _storage.pendingActions();
+    actions.values.forEach(data.applyAction);
+    data.closePastDays(now);
+    change?.call(data);
+    try {
+      await _storage.save(data);
+    } catch (_) {
+      // Show what is really stored, so trying again doesn't count twice.
+      await _load();
+      notifyListeners();
+      rethrow;
+    }
+    await _storage.removeActions(actions.keys);
+    notifyListeners();
+  }
+
+  Future<void> _sync() async {
+    try {
+      await _reminders.sync(planReminders(data, now));
+      remindersAllowed = await _reminders.isAllowed();
+      reminderError = false;
+    } catch (e, st) {
+      _reportReminderError(e, st);
+    }
+    notifyListeners();
+  }
+
+  void _reportReminderError(Object e, StackTrace st) {
+    reminderError = true;
+    FlutterError.reportError(FlutterErrorDetails(exception: e, stack: st));
   }
 
   /// On launch, on return to the app, and at midnight.
@@ -111,7 +157,7 @@ class Store extends ChangeNotifier {
     for (final dose in doses) {
       // Look it up again: a notification button may have answered it already.
       final current = _current(d, dose);
-      if (current != null && current.status != status || at != null) {
+      if (current?.status != status || at != null) {
         d.answer(current ?? dose, status, at ?? now);
       }
     }

@@ -22,11 +22,11 @@ enum MedForm {
   String quantity(double n) => '${formatNumber(n)} ${n == 1 ? unit : units}';
 }
 
+/// Stored by position: only add at the end.
 enum DoseStatus { taken, skipped, missed }
 
-String formatNumber(double n) => n == n.roundToDouble()
-    ? n.toStringAsFixed(0)
-    : n.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
+String formatNumber(double n) =>
+    n.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
 
 DateTime dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
 
@@ -211,28 +211,6 @@ class DoseLog {
 
   static String slotKey(String medId, DateTime slot) =>
       '$medId|${slot.toIso8601String()}';
-
-  Map<String, Object?> toJson() => {
-    'medId': medId,
-    'name': name,
-    'quantity': quantity,
-    'color': color,
-    'status': status.name,
-    'at': at.toIso8601String(),
-    'slot': slot?.toIso8601String(),
-    'deducted': deducted,
-  };
-
-  factory DoseLog.fromJson(Map<String, dynamic> j) => DoseLog(
-    medId: j['medId'] as String,
-    name: j['name'] as String,
-    quantity: j['quantity'] as String,
-    color: j['color'] as int,
-    status: DoseStatus.values.byName(j['status'] as String),
-    at: DateTime.parse(j['at'] as String),
-    slot: _date(j['slot']),
-    deducted: (j['deducted'] as num).toDouble(),
-  );
 }
 
 class Settings {
