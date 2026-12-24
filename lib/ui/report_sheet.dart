@@ -133,7 +133,7 @@ class _ReportSheetState extends State<ReportSheet> {
                       (
                         false,
                         'Report for your doctor',
-                        'Your medications, and the doses you took and missed',
+                        'Your medications, doses taken and missed, and health readings',
                       ),
                       (
                         true,

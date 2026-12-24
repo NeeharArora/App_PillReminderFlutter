@@ -57,7 +57,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ),
         const SizedBox(height: 12),
         const HealthLink(),
-        const SizedBox(height: 24),
         Card(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
