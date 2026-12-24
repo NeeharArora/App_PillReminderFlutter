@@ -28,6 +28,10 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>To take a photo of a medication, so you can check you have the right one. Photos are kept on this phone.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>To let you choose a photo of a medication, so you can check you have the right one. The app keeps its own copy on this phone.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

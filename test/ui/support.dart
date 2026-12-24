@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -7,10 +8,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pill_reminder/app_data.dart';
 import 'package:pill_reminder/main.dart';
 import 'package:pill_reminder/models.dart';
+import 'package:pill_reminder/photos.dart';
 import 'package:pill_reminder/planner.dart';
 import 'package:pill_reminder/reminders.dart';
 import 'package:pill_reminder/storage.dart';
 import 'package:pill_reminder/store.dart';
+import 'package:pill_reminder/ui/dose_tile.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
@@ -64,6 +67,17 @@ class TestApp {
   DateTime now = testNow;
   late Store store;
   final boundary = GlobalKey();
+
+  /// The app's photo folder.
+  late final Directory photoDir = () {
+    final dir = Directory.systemTemp.createTempSync('photos');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    return dir;
+  }();
+
+  /// Puts a photo there, for a medication made with this name.
+  void addPhoto(String name, [List<int>? bytes]) =>
+      File('${photoDir.path}/$name').writeAsBytesSync(bytes ?? testPhoto);
   Phone phone = phones[1];
 
   /// Starts the app on [data]. Call [close] (or use [appTest]) at the end.
@@ -87,7 +101,12 @@ class TestApp {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     await Storage().save(data);
-    store = Store(Storage(), reminders, clock: () => now);
+    store = Store(
+      Storage(),
+      reminders,
+      clock: () => now,
+      photos: Photos(() async => photoDir),
+    );
     await tester.pumpWidget(
       RepaintBoundary(
         key: boundary,
@@ -95,6 +114,16 @@ class TestApp {
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  /// Lets photos appear: reading a file waits for real time, not test time.
+  Future<void> loadPhotos() async {
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pumpAndSettle();
+    }
   }
 
   /// Shows or hides the space the iOS keyboard takes.
@@ -143,6 +172,12 @@ class TestApp {
   /// What a relaunch would read back.
   Future<AppData> saved() => Storage().load();
 }
+
+/// The smallest PNG there is.
+final testPhoto = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6'
+  'kgAAAABJRU5ErkJggg==',
+);
 
 /// A widget test on iOS with the platform override cleaned up.
 void appTest(String name, Future<void> Function(TestApp app) body) {
@@ -200,6 +235,7 @@ Medication testMed(
   double refillAt = 7,
   int? hoursBetween,
   int? maxPerDay,
+  String photo = '',
 }) => Medication(
   id: name.toLowerCase(),
   name: name,
@@ -219,6 +255,7 @@ Medication testMed(
   refillAt: refillAt,
   hoursBetween: hoursBetween,
   maxPerDay: maxPerDay,
+  photo: photo,
 );
 
 DoseLog testLog(
@@ -247,6 +284,7 @@ AppData seededData() {
       times: const [8 * 60, 20 * 60],
       stock: 46,
       refillAt: 14,
+      photo: 'metformin.jpg',
     ),
     testMed(
       'Amlodipine',
@@ -370,9 +408,17 @@ AppData seededData() {
 
   take('metformin', 8, 4);
   take('amlodipine', 8, 4);
+  data.setNote(
+    data.dosesOn(today).firstWhere((d) => d.medId == 'amlodipine').log!,
+    'Felt dizzy after getting up, better by lunch',
+  );
   data.snooze(DateTime(today.year, today.month, today.day, 10), testNow);
   return data;
 }
 
 Dose doseFor(AppData data, String medId, DateTime slot) =>
     data.dosesOn(slot).firstWhere((d) => d.medId == medId && d.slot == slot);
+
+Finder doseTile(String medId, int hour) => find.byWidgetPredicate(
+  (w) => w is DoseTile && w.dose.medId == medId && w.dose.slot.hour == hour,
+);

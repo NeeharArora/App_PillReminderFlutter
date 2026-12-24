@@ -9,6 +9,7 @@ import 'common.dart';
 import 'dose_tile.dart';
 import 'med_form_screen.dart';
 import 'meds_screen.dart';
+import 'note_sheet.dart';
 
 class TodayScreen extends StatefulWidget {
   const TodayScreen({super.key});
@@ -121,21 +122,28 @@ class _TodayScreenState extends State<TodayScreen> {
                   ListTile(
                     title: Text(log.name),
                     subtitle: Text(
-                      '${log.quantity} at ${timeText(context, log.at)}',
+                      '${log.quantity} at ${timeText(context, log.at)}'
+                      '${log.note.isEmpty ? '' : '\nNote: ${log.note}'}',
                     ),
-                    trailing: IconButton(
-                      tooltip: 'Remove this dose',
-                      icon: const Icon(Icons.close),
-                      onPressed: () async {
-                        final yes = await confirm(
-                          context,
-                          title: 'Remove this dose?',
-                          message:
-                              '${log.name} at ${timeText(context, log.at)}',
-                          action: 'Remove',
-                        );
-                        if (yes) await store.removeAsNeeded(log);
-                      },
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        NoteButton(log),
+                        IconButton(
+                          tooltip: 'Remove this dose',
+                          icon: const Icon(Icons.close),
+                          onPressed: () async {
+                            final yes = await confirm(
+                              context,
+                              title: 'Remove this dose?',
+                              message:
+                                  '${log.name} at ${timeText(context, log.at)}',
+                              action: 'Remove',
+                            );
+                            if (yes) await store.removeAsNeeded(log);
+                          },
+                        ),
+                      ],
                     ),
                   ),
                 if (day != today && asNeededLogs.isEmpty)
@@ -220,7 +228,7 @@ class _AsNeededRow extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
       child: Row(
         children: [
-          MedIcon(color: m.color, form: m.form),
+          MedIcon(color: m.color, form: m.form, photo: m.photo),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -411,7 +419,11 @@ class _SlotCard extends StatelessWidget {
         for (final d in doses)
           readOnly
               ? ListTile(
-                  leading: MedIcon(color: d.color, form: d.med?.form),
+                  leading: MedIcon(
+                    color: d.color,
+                    form: d.med?.form,
+                    photo: d.med?.photo,
+                  ),
                   title: Text(d.name),
                   subtitle: Text(d.quantity),
                 )

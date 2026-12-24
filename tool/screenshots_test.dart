@@ -20,6 +20,27 @@ import '../test/ui/support.dart';
 final _env = Platform.environment;
 final _out = _env['SHOTS'] ?? '/tmp/shots';
 
+/// A white pill on a dark table, wider than high.
+Future<List<int>> _pillPhoto() async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder)
+    ..drawColor(const Color(0xFF5B4636), BlendMode.src)
+    ..drawOval(
+      const Rect.fromLTWH(250, 200, 500, 350),
+      Paint()..color = const Color(0xFFF4F1EA),
+    );
+  canvas.drawLine(
+    const Offset(500, 215),
+    const Offset(500, 535),
+    Paint()
+      ..strokeWidth = 8
+      ..color = const Color(0xFFB9B3A6),
+  );
+  final image = await recorder.endRecording().toImage(1000, 750);
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  return png!.buffer.asUint8List();
+}
+
 typedef Snap = Future<void> Function(String name);
 
 final scenes =
@@ -76,6 +97,31 @@ final scenes =
           await snap('');
           await app.tapText('Taken at another time');
           await snap('_wheel');
+        },
+      ),
+      'photo': (
+        seededData,
+        (app, snap) async {
+          await app.tap(doseTile('metformin', 8));
+          await snap('_dose');
+          await app.tapText('Add a note');
+          app.keyboard(true);
+          await app.tester.pumpAndSettle();
+          await snap('_note');
+          Navigator.of(app.tester.element(find.text('Save note')))
+              .popUntil((r) => r.isFirst);
+          app.keyboard(false);
+          await app.tester.pumpAndSettle();
+          await app.tab('Medications');
+          await snap('_meds');
+          await app.tapText('Metformin 500 mg');
+          await snap('_detail');
+          await app.tapText('Edit');
+          await app.tester.ensureVisible(find.text('Change or remove photo'));
+          await app.tester.pumpAndSettle();
+          await snap('_form');
+          await app.tapText('Change or remove photo');
+          await snap('_choose');
         },
       ),
       'meds': (
@@ -183,6 +229,10 @@ void main() {
           appTest('${scene}_${p.name}_x${scale}_$mode', (app) async {
             debugDisableShadows = false;
             addTearDown(() => debugDisableShadows = true);
+            app.addPhoto(
+              'metformin.jpg',
+              await app.tester.runAsync(_pillPhoto),
+            );
             await app.open(
               data(),
               phone: p,
@@ -193,6 +243,7 @@ void main() {
               final object =
                   app.boundary.currentContext!.findRenderObject()!
                       as RenderRepaintBoundary;
+              await app.loadPhotos();
               await app.tester.runAsync(() async {
                 final image = await object.toImage(pixelRatio: 2);
                 final png = await image.toByteData(

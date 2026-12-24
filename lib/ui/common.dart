@@ -159,21 +159,30 @@ String scheduleText(BuildContext context, Medication m) {
 }
 
 class MedIcon extends StatelessWidget {
-  const MedIcon({super.key, required this.color, this.form, this.size = 40});
+  const MedIcon({
+    super.key,
+    required this.color,
+    this.form,
+    this.size = 40,
+    this.photo,
+    this.image,
+  });
   final int color;
   final MedForm? form;
   final double size;
 
+  /// The medication's photo, shown in place of the icon if it is there.
+  final String? photo;
+
+  /// A photo that is not saved yet.
+  final ImageProvider? image;
+
   @override
   Widget build(BuildContext context) {
     final c = medColor(context, color);
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: c.withValues(alpha: .16),
-        borderRadius: BorderRadius.circular(size * .3),
-      ),
+    final file = StoreScope.of(context).photos.file(photo ?? '');
+    final image = this.image ?? (file == null ? null : FileImage(file));
+    final icon = Center(
       child: Icon(
         switch (form) {
           MedForm.liquid => Icons.local_drink_outlined,
@@ -187,6 +196,38 @@ class MedIcon extends StatelessWidget {
         color: c,
         size: size * .58,
       ),
+    );
+    final radius = BorderRadius.circular(size * .3);
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: .16),
+        borderRadius: radius,
+      ),
+      foregroundDecoration: image == null
+          ? null
+          : BoxDecoration(
+              border: Border.all(color: c, width: 2),
+              borderRadius: radius,
+            ),
+      child: image == null
+          ? icon
+          : ClipRRect(
+              borderRadius: radius,
+              child: Image(
+                // Decoded small: a list shows many of them. Twice the size
+                // leaves enough for the short side of a wide photo.
+                image: ResizeImage(
+                  image,
+                  width: (size * 2 * MediaQuery.devicePixelRatioOf(context))
+                      .round(),
+                ),
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+                errorBuilder: (_, _, _) => icon,
+              ),
+            ),
     );
   }
 }

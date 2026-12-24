@@ -406,8 +406,16 @@ class AppData {
             : status == DoseStatus.taken
             ? _deduct(meds[dose.medId])
             : 0,
+        note: old?.note ?? '',
       ),
     );
+  }
+
+  /// Only an answered dose has a note, scheduled or not.
+  void setNote(DoseLog log, String note) {
+    final current = _logs[log.key];
+    if (current == null || current.status == DoseStatus.missed) return;
+    _put(current.withNote(note));
   }
 
   void undo(Dose dose, DateTime now) {
@@ -510,15 +518,18 @@ class AppData {
 
   /// Years of doses have to stay small, because iOS preferences are not made
   /// for more than about 4 MB. So the text is stored once per group and each
-  /// dose is one short row: scheduled time, status, answer time, units used.
+  /// dose is one short row: scheduled time, status, answer time, units used, note.
+  /// The last ones are left out when there is nothing to store.
   List<Object?> _logsToJson() {
     final groups = <(String, String, String, int), List<Object?>>{};
     for (final l in _logs.values) {
       (groups[(l.medId, l.name, l.quantity, l.color)] ??= []).add([
         l.slot == null ? null : _toWall(l.slot!) ~/ _minute,
         l.status.index,
-        if (l.at != l.slot || l.deducted != 0) _toWall(l.at),
-        if (l.deducted != 0) l.deducted,
+        if (l.at != l.slot || l.deducted != 0 || l.note.isNotEmpty)
+          _toWall(l.at),
+        if (l.deducted != 0 || l.note.isNotEmpty) l.deducted,
+        if (l.note.isNotEmpty) l.note,
       ]);
     }
     return [
@@ -589,6 +600,7 @@ class AppData {
             status: DoseStatus.values[row[1] as int],
             at: row.length > 2 ? _fromWall(row[2] as int) : slot!,
             deducted: row.length > 3 ? (row[3] as num).toDouble() : 0,
+            note: row.length > 4 ? row[4] as String : '',
           ),
         );
       }

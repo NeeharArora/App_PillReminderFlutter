@@ -140,6 +140,7 @@ void main() {
   appTest('a saved backup brings everything back', (app) async {
     final share = _Share();
     SharePlatform.instance = share;
+    app.addPhoto('metformin.jpg');
     await app.open(seededData());
     await app.tab('Settings');
     await app.tapText('Save a backup');
@@ -147,7 +148,12 @@ void main() {
     expect(params.fileNameOverrides, ['pill-reminder-2026-03-18.json']);
     final text = await params.files!.single.readAsString();
 
-    final before = app.store.data.toJson();
+    // A restored photo gets a new file name.
+    List<Object?> meds() => [
+      for (final m in app.store.data.meds.values)
+        m.copyWith(photo: '').toJson(),
+    ];
+    final before = meds();
     await app.store.deleteMedication('metformin');
     FileSelectorPlatform.instance = _Files(text);
     await app.tapText('Restore from a backup');
@@ -158,7 +164,11 @@ void main() {
     await app.tapText('Restore from a backup');
     await app.tapText('Replace');
     expect(find.text('Backup restored.'), findsOneWidget);
-    expect(app.store.data.toJson()['meds'], before['meds']);
+    expect(meds(), before);
+    expect(
+      app.store.photos.file(app.med('Metformin').photo)!.readAsBytesSync(),
+      testPhoto,
+    );
     expect((await app.saved()).logs, hasLength(app.store.data.logs.length));
   });
 

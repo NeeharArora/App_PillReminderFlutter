@@ -37,6 +37,19 @@ Future<void> tour(TestApp app, Future<void> Function(String) check) async {
   await check('time wheel');
   await dismiss();
   await dismiss();
+  await tester.drag(list, const Offset(0, 5000));
+  await tester.pumpAndSettle();
+  await app.tap(doseTile('metformin', 8));
+  expect(find.bySemanticsLabel('Photo of Metformin 500 mg'), findsOneWidget);
+  await check('dose sheet with photo');
+  await app.tapText('Add a note');
+  app.keyboard(true);
+  await tester.pumpAndSettle();
+  await check('note sheet');
+  await dismiss();
+  await dismiss();
+  app.keyboard(false);
+  await tester.pumpAndSettle();
   await scrollThrough('today', list);
   await tester.drag(list, const Offset(0, 5000));
   await tester.pumpAndSettle();
@@ -68,6 +81,9 @@ Future<void> tour(TestApp app, Future<void> Function(String) check) async {
   await scrollThrough('detail', list);
 
   await app.tapText('Edit');
+  await app.tapText('Change or remove photo');
+  await check('photo sheet');
+  await dismiss();
   final form = find.byType(SingleChildScrollView);
   for (final frequency in const [
     'Certain days of the week',
@@ -106,6 +122,7 @@ void main() {
         app,
       ) async {
         app.reminders.allowed = false;
+        app.addPhoto('metformin.jpg');
         await app.open(seededData(), phone: phone, textScale: scale);
         await tour(app, (where) async {
           expect(app.tester.takeException(), isNull, reason: where);
@@ -126,6 +143,7 @@ void main() {
     ) async {
       final semantics = app.tester.ensureSemantics();
       app.reminders.allowed = false;
+      app.addPhoto('metformin.jpg');
       await app.open(seededData(), phone: phones.first, brightness: brightness);
       await tour(app, (where) async {
         for (final guideline in [

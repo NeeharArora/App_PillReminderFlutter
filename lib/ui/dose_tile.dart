@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import '../app_data.dart';
 import '../models.dart';
 import 'common.dart';
+import 'note_sheet.dart';
+import 'photo_widgets.dart';
 
 /// On today's list: due today, or late last night.
 bool isRecent(Dose dose, DateTime now) =>
@@ -70,7 +72,11 @@ class DoseTile extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
           child: Row(
             children: [
-              MedIcon(color: dose.color, form: dose.med?.form),
+              MedIcon(
+                color: dose.color,
+                form: dose.med?.form,
+                photo: dose.med?.photo,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -95,6 +101,11 @@ class DoseTile extends StatelessWidget {
                           color: color,
                           fontWeight: FontWeight.w600,
                         ),
+                      ),
+                    if (dose.log?.note.isNotEmpty ?? false)
+                      Text(
+                        'Note: ${dose.log!.note}',
+                        style: t.textTheme.bodyMedium,
                       ),
                   ],
                 ),
@@ -169,6 +180,7 @@ class _DoseSheet extends StatelessWidget {
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 16),
+          MedPhoto(dose.med),
           Section(
             children: [
               if (dose.status != DoseStatus.taken)
@@ -217,6 +229,21 @@ class _DoseSheet extends StatelessWidget {
                   title: const Text('Skip this dose'),
                   onTap: () =>
                       act(() => store.answer(dose, DoseStatus.skipped)),
+                ),
+              if (!dose.isOpen)
+                ListTile(
+                  leading: const Icon(Icons.edit_note),
+                  title: Text(
+                    dose.log!.note.isEmpty ? 'Add a note' : 'Change note',
+                  ),
+                  subtitle: dose.log!.note.isEmpty
+                      ? null
+                      : Text(dose.log!.note),
+                  onTap: () async {
+                    final note = await askNote(context, dose.log!);
+                    if (note == null || !context.mounted) return;
+                    act(() => store.setNote(dose.log!, note));
+                  },
                 ),
               if (!dose.isOpen)
                 ListTile(

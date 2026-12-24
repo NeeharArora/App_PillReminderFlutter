@@ -20,7 +20,7 @@ class BackupSection extends StatelessWidget {
         ShareParams(
           files: [
             XFile.fromData(
-              utf8.encode(Backup(store.data, now).encode()),
+              utf8.encode(store.backup().encode()),
               mimeType: 'application/json',
               name: name,
             ),
@@ -78,8 +78,8 @@ class BackupSection extends StatelessWidget {
   Widget build(BuildContext context) => Section(
     title: 'Backup',
     footer:
-        'The file lists your medications and history, and is not locked with '
-        'a password. Keep it somewhere private.',
+        'The file holds your medications, their photos and your history, and is '
+        'not locked with a password. Keep it somewhere private.',
     children: [
       Builder(
         builder: (context) => ListTile(
