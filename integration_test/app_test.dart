@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pill_reminder/app_data.dart';
+import 'package:pill_reminder/backup.dart';
 import 'package:pill_reminder/main.dart' as app;
 import 'package:pill_reminder/models.dart';
 import 'package:pill_reminder/planner.dart';
@@ -93,11 +94,47 @@ Future<void> shot(WidgetTester tester, String name) async {
   await waitFor(tester, () => !request.existsSync());
 }
 
-Future<Store> open(WidgetTester tester, {DateTime? now}) async {
+/// Puts what is on the screen into words, for judging it from the log alone.
+void describe(WidgetTester tester, String screen) {
+  final styles = <String, String>{};
+  for (final e in find.byType(RichText).hitTestable().evaluate()) {
+    final text = e.widget as RichText;
+    final style = text.text.style;
+    if (style == null || style.fontFamily == 'MaterialIcons') continue;
+    final size = text.textScaler.scale(style.fontSize!);
+    styles['${size.toStringAsFixed(1)} w${style.fontWeight?.value} '
+        '${style.fontFamily}'] ??= text.text
+        .toPlainText();
+  }
+  final media = MediaQueryData.fromView(tester.view);
+  debugPrint(
+    'FACTS $screen: screen ${media.size}, safe area ${media.viewPadding}, '
+    'text scale ${media.textScaler.scale(1)}',
+  );
+  for (final k in styles.keys.toList()..sort()) {
+    debugPrint('FACTS $screen: $k, such as "${styles[k]}"');
+  }
+}
+
+Future<void> clearPhone() async {
+  await _plugin.cancelAll();
+  final prefs = SharedPreferencesAsync();
+  for (final k in await prefs.getKeys()) {
+    if (k.startsWith('data_') || k.startsWith('action_')) {
+      await prefs.remove(k);
+    }
+  }
+}
+
+Future<Store> open(
+  WidgetTester tester, {
+  DateTime? now,
+  DateTime Function()? clock,
+}) async {
   final store = Store(
     Storage(),
     QuietReminders(),
-    clock: now == null ? DateTime.now : () => now,
+    clock: clock ?? (now == null ? DateTime.now : () => now),
   );
   await tester.pumpWidget(app.PillApp(store: store, ready: store.start()));
   await waitFor(tester, () => find.byType(app.Home).evaluate().isNotEmpty);
@@ -110,15 +147,7 @@ Future<void> close(WidgetTester tester) => tester.pumpWidget(const SizedBox());
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  setUp(() async {
-    await _plugin.cancelAll();
-    final prefs = SharedPreferencesAsync();
-    for (final k in await prefs.getKeys()) {
-      if (k.startsWith('data_') || k.startsWith('action_')) {
-        await prefs.remove(k);
-      }
-    }
-  });
+  setUp(clearPhone);
 
   testWidgets('starts through main() and shows the empty screen', (t) async {
     app.main();
@@ -242,12 +271,21 @@ void main() {
       med(DateTime.now(), [clock(slot)], end: dayOf(slot)),
       scheduleChanged: true,
     );
+    // Its reminder is due at the same moment.
+    final visit = Appointment(
+      id: 1,
+      title: 'Dr. Lee',
+      at: slot.add(const Duration(hours: 1)),
+      remindMinutes: 60,
+    );
+    await store.saveAppointment(visit);
     final id = reminderId(slot, 0);
-    expect(await pending(), contains(id));
-    expect(await delivered(), isNot(contains(id)));
+    final visitId = appointmentReminderId(visit);
+    expect(await pending(), containsAll({id, visitId}));
+    expect((await delivered()).intersection({id, visitId}), isEmpty);
 
     final late = slot.add(const Duration(seconds: 45));
-    while (!(await delivered()).contains(id)) {
+    while (!(await delivered()).containsAll({id, visitId})) {
       if (DateTime.now().isAfter(late)) fail('Not delivered');
       await t.pump(const Duration(milliseconds: 500));
     }
@@ -259,8 +297,149 @@ void main() {
       store.data.dosesOn(slot).firstWhere((d) => d.slot == slot),
       DoseStatus.taken,
     );
-    expect(await delivered(), isNot(contains(id)));
+    // The appointment is still to come, so its alert stays on screen.
+    var shown = await delivered();
+    expect(shown, isNot(contains(id)));
+    expect(shown, contains(visitId));
+    await store.deleteAppointment(visit.id);
+    shown = await delivered();
+    expect(shown, isNot(contains(visitId)));
     await close(t);
+  });
+
+  testWidgets('an appointment keeps its reminder until it is deleted', (
+    t,
+  ) async {
+    final now = DateTime.now();
+    final slot = floorMinute(now);
+    final store = Store(Storage(), QuietReminders(), clock: () => now);
+    await store.start();
+    await store.saveMedication(med(now, [clock(slot)]), scheduleChanged: true);
+    final visit = Appointment(
+      id: store.data.nextAppointmentId,
+      title: 'Dr. Lee',
+      at: slot.add(const Duration(days: 3)),
+      place: 'Room 4',
+    );
+    await store.saveAppointment(visit);
+    final id = appointmentReminderId(visit);
+    final held = (await _plugin.pendingNotificationRequests())
+        .where((p) => p.id == id)
+        .single;
+    expect(held.title, 'Appointment: Dr. Lee');
+    expect(held.body, contains('Room 4'));
+
+    // Answered in the app, then with the button of the alert.
+    final dose = store.data.dosesOn(slot).firstWhere((d) => d.slot == slot);
+    await store.answer(dose, DoseStatus.skipped);
+    expect(await pending(), contains(id));
+    await store.undo(dose);
+    await onReminderAction(
+      NotificationResponse(
+        notificationResponseType:
+            NotificationResponseType.selectedNotificationAction,
+        id: reminderId(slot, 0),
+        actionId: ActionKind.taken.name,
+        payload: slot.toIso8601String(),
+      ),
+    );
+    expect(await pending(), contains(id));
+    await store.refresh();
+    expect(store.data.logs.values.single.status, DoseStatus.taken);
+    expect(await pending(), contains(id));
+
+    await store.deleteAppointment(visit.id);
+    expect(await pending(), isNot(contains(id)));
+    expect(await pending(), planned(store.data, now));
+    expect((await Storage().load()).appointments, isEmpty);
+  });
+
+  testWidgets('an as-needed dose too soon warns first', (t) async {
+    var now = testNow;
+    await Storage().save(
+      AppData(
+        meds: {
+          'a': Medication(
+            id: 'a',
+            name: 'Ibuprofen',
+            frequency: Frequency.asNeeded,
+            startDate: dayOf(now),
+            scheduleFrom: now,
+            hoursBetween: 6,
+          ),
+        },
+      ),
+    );
+    final store = await open(t, clock: () => now);
+    Future<int> saved() async => (await Storage().load()).logs.length;
+
+    await t.tap(find.text('Log a dose'));
+    await waitFor(t, () => store.data.logs.length == 1);
+    expect(find.textContaining('Wait until'), findsOneWidget);
+
+    now = now.add(const Duration(minutes: 5));
+    await t.tap(find.text('Log a dose'));
+    await t.pumpAndSettle();
+    expect(find.text('Too soon'), findsOneWidget);
+    await shot(t, '4_too_soon');
+    describe(t, 'too soon');
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(await saved(), 1);
+
+    await t.tap(find.text('Log a dose'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Log anyway'));
+    await waitFor(t, () => store.data.logs.length == 2);
+    await store.refresh();
+    expect(await saved(), 2);
+    await close(t);
+  });
+
+  testWidgets('a backup brings back the data and the reminders', (t) async {
+    final now = DateTime.now();
+    final slot = floorMinute(now);
+    final store = Store(Storage(), QuietReminders(), clock: () => now);
+    await store.start();
+    await store.saveMedication(
+      med(now, [clock(slot)], stock: 10, end: addDays(dayOf(now), 5)),
+      scheduleChanged: true,
+    );
+    await store.saveAppointment(
+      Appointment(
+        id: 1,
+        title: 'Dr. Lee',
+        at: slot.add(const Duration(days: 3)),
+      ),
+    );
+    await store.answer(
+      store.data.dosesOn(slot).firstWhere((d) => d.slot == slot),
+      DoseStatus.taken,
+    );
+    final before = store.data.toJson();
+    final held = await pending();
+    expect(held, isNotEmpty);
+    // The share sheet belongs to iOS, so the file is written here.
+    final file = File('${Directory.systemTemp.path}/backup.json');
+    await file.writeAsString(Backup(store.data, now).encode());
+
+    // The app is deleted and installed again.
+    await clearPhone();
+    final fresh = Store(Storage(), QuietReminders(), clock: () => now);
+    await fresh.start();
+    expect(fresh.data.meds, isEmpty);
+    expect(await pending(), isEmpty);
+
+    await fresh.restore(Backup.decode(await file.readAsString()));
+    await file.delete();
+    expect(fresh.reminderError, isFalse);
+    expect(fresh.data.toJson(), before);
+    expect(await pending(), held);
+
+    final again = Store(Storage(), QuietReminders(), clock: () => now);
+    await again.start();
+    expect(again.data.toJson(), before);
+    expect(again.data.meds['a']!.stock, 9);
   });
 
   testWidgets('screens with a month of data', (t) async {
@@ -284,10 +463,12 @@ void main() {
       lessThanOrEqualTo(media.size.height - safe.bottom),
     );
     await shot(t, '5_today');
+    describe(t, 'today');
     for (final (i, label) in ['Medications', 'History', 'Settings'].indexed) {
       await t.tap(tab(label));
       await t.pumpAndSettle();
       await shot(t, '${6 + i}_${label.toLowerCase()}');
+      describe(t, label.toLowerCase());
     }
     t.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
