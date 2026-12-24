@@ -1,7 +1,7 @@
 # Pill Reminder
 
 A medication reminder app in Flutter, for iPhone first. It reminds you when a
-dose is due, follows up until you answer, and keeps a history and a count of
+dose is due, repeats up to three times if you don't answer, and keeps a history and a count of
 your supply. Alerts have Taken, Snooze and Skip buttons that work without
 opening the app. It also warns when an as-needed dose is too soon or too many,
 reminds you of doctor appointments, and can save everything to a backup file and

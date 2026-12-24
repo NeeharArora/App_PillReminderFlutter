@@ -23,7 +23,7 @@ taken, so have another ready.
 > • Set daily times, certain weekdays, every few days, or cycles such as 21 days
 > on and 7 off
 > • Mark a dose as taken, snoozed or skipped from the notification
-> • Get repeat reminders until you answer
+> • Get up to three repeat reminders if you don't answer
 > • Log as-needed medication, and get a warning if it is sooner or more than the
 > limit you set
 > • See your history
