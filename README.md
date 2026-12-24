@@ -30,7 +30,7 @@ daylight saving test (on Windows it uses the system time zone).
 
 On a Mac, `integration_test/run_on_simulator.sh` runs the app on an iPhone
 simulator with the real iOS notifications and storage, and saves pictures of
-the screens in `build/shots`. CI does this for `main`, or when started by hand,
+the screens in `build/shots`. The CI workflow does this only when started by hand,
 and keeps the pictures with the run for a week.
 
 ## How it works
