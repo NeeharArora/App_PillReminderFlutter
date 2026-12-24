@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: Mac to use (the Intel one is slower, but often free sooner)
+        description: Mac to use (macos-26 is faster, if one is free)
         type: choice
-        options: [macos-26, macos-26-intel, macos-15]
+        options: [macos-26-intel, macos-26, macos-15]
 
 concurrency:
   # A push and a run by hand must not cancel each other.
@@ -35,11 +35,12 @@ jobs:
         env:
           TZ: America/New_York # has daylight saving, which the tests check
 
-  # The two iPhone jobs run on main and by hand.
+  # The two iPhone jobs run on main and by hand. On Intel, because GitHub had no
+  # free Apple silicon Mac for over half an hour.
   ios-build:
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
-    runs-on: ${{ inputs.runner || 'macos-26' }}
-    timeout-minutes: 75
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,9 +56,11 @@ jobs:
 
   ios-simulator:
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
-    runs-on: ${{ inputs.runner || 'macos-26' }}
-    timeout-minutes: 75
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    timeout-minutes: 45
     steps:
+      # Its first use takes minutes, so let that pass during the setup.
+      - run: nohup xcrun simctl list devices > /dev/null 2>&1 &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -68,7 +71,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Test on an iPhone simulator
         run: integration_test/run_on_simulator.sh build/shots
-        timeout-minutes: 60
+        timeout-minutes: 35
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

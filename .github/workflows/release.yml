@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   testflight:
-    runs-on: macos-26
+    runs-on: macos-26-intel # see ci.yml
     timeout-minutes: 45
     # Its secrets are out of reach of every other workflow.
     environment: app-store
