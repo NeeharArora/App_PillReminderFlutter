@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
+import 'appointments_screen.dart';
 import 'common.dart';
 import 'med_form_screen.dart';
 
@@ -40,6 +41,7 @@ class MedsScreen extends StatelessWidget {
             title: 'Paused',
             children: [for (final m in paused) _MedRow(m)],
           ),
+        const AppointmentsLink(),
       ],
     );
   }
@@ -150,6 +152,18 @@ class _MedDetailScreenState extends State<MedDetailScreen> {
                 ValueRow('Last day', DateFormat.yMMMd().format(m.endDate!)),
               if (a.total > 0)
                 ValueRow('Last 30 days', '${a.taken} of ${a.total} taken'),
+              if (m.frequency == Frequency.asNeeded) ...[
+                if (m.hoursBetween case final h?)
+                  ValueRow(
+                    'Wait between doses',
+                    '$h ${h == 1 ? 'hour' : 'hours'}',
+                  ),
+                if (m.maxPerDay case final n?)
+                  ValueRow(
+                    'Most in 24 hours',
+                    '$n ${n == 1 ? 'dose' : 'doses'}',
+                  ),
+              ],
             ],
           ),
           if (m.tracksStock)

@@ -145,7 +145,9 @@ class LocalReminders implements Reminders {
     await attempt(() async {
       for (final a in await _plugin.getActiveNotifications()) {
         final slot = DateTime.tryParse(a.payload ?? '');
-        final stale = slot == null || !plan.openSlots.contains(slot);
+        final stale = slot == null
+            ? !plan.openIds.contains(a.id)
+            : !plan.openSlots.contains(slot);
         if (a.id != null && stale) await _plugin.cancel(id: a.id!);
       }
     });

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_data.dart';
 import '../models.dart';
 import '../store.dart';
+import 'appointments_screen.dart';
 import 'common.dart';
 import 'dose_tile.dart';
 import 'med_form_screen.dart';
@@ -70,6 +71,11 @@ class _TodayScreenState extends State<TodayScreen> {
               'reminders are on. Please add them again. A copy of the old data '
               'is kept on this phone.',
             ),
+          ),
+        if (data.appointmentsOn(day) case final list when list.isNotEmpty)
+          Section(
+            title: list.length == 1 ? 'Appointment' : 'Appointments',
+            children: [for (final a in list) AppointmentRow(a)],
           ),
         if (data.meds.isEmpty && doses.isEmpty && asNeededLogs.isEmpty)
           const _Welcome()
@@ -166,24 +172,47 @@ class _AsNeededRow extends StatelessWidget {
     return last;
   }
 
+  String _when(BuildContext context, DateTime t, DateTime now) =>
+      '${dayOf(t) == dayOf(now) ? '' : '${dayInText(t, now)}, '}'
+      '${timeText(context, t)}';
+
+  /// Only a warning: a dose that was already taken still has to be logged.
+  Future<bool> _logAnyway(BuildContext context, DoseLimit limit, DateTime now) {
+    final hours = m.hoursBetween, most = m.maxPerDay;
+    return confirm(
+      context,
+      title: limit.tooMany ? 'Over your daily limit' : 'Too soon',
+      message:
+          '${limit.tooMany ? 'You set a limit of $most ${most == 1 ? 'dose' : 'doses'} of ${m.title} in 24 hours.' : 'You set at least $hours ${hours == 1 ? 'hour' : 'hours'} between doses of ${m.title}.'}'
+          ' Wait until ${_when(context, limit.until, now)}.',
+      action: 'Log anyway',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final t = Theme.of(context);
     final last = _last(store);
     final stacked = largeText(context);
-    final day = last == null ? '' : dayText(last.at, store.now);
+    final limit = store.data.asNeededLimit(m, store.now);
     final style = t.textTheme.bodyMedium?.copyWith(
       color: t.colorScheme.onSurfaceVariant,
     );
     final button = OutlinedButton(
-      onPressed: () {
+      onPressed: () async {
         // A double tap must not log two doses.
         final before = _last(store)?.at;
-        if (before == null ||
-            store.now.difference(before) >= const Duration(seconds: 2)) {
-          store.takeAsNeeded(m.id);
+        if (before != null &&
+            store.now.difference(before) < const Duration(seconds: 2)) {
+          return;
         }
+        // Asked again here: the one drawn may be a few seconds old.
+        final limit = store.data.asNeededLimit(m, store.now);
+        if (limit != null && !await _logAnyway(context, limit, store.now)) {
+          return;
+        }
+        await store.takeAsNeeded(m.id);
       },
       child: Text('Log a dose', semanticsLabel: 'Log a dose of ${m.title}'),
     );
@@ -212,9 +241,17 @@ class _AsNeededRow extends StatelessWidget {
                 ),
                 if (last != null)
                   Text(
-                    'Last: ${const {'Today', 'Yesterday'}.contains(day) ? day.toLowerCase() : day}, '
+                    'Last: ${dayInText(last.at, store.now)}, '
                     '${timeText(context, last.at)}',
                     style: style,
+                  ),
+                if (limit != null)
+                  Text(
+                    'Wait until ${_when(context, limit.until, store.now)}',
+                    style: style?.copyWith(
+                      color: statusColor(context, DoseStatus.missed),
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 if (stacked) button,
               ],

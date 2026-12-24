@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'backup_section.dart';
 import 'common.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -82,7 +83,7 @@ class SettingsScreen extends StatelessWidget {
           title: 'Privacy',
           footer:
               'Your medications and history are stored on this phone only. '
-              'There is no account and nothing is uploaded.',
+              'There is no account and nothing is uploaded by this app.',
           children: [
             SwitchListTile.adaptive(
               title: const Text('Hide names in notifications'),
@@ -91,6 +92,7 @@ class SettingsScreen extends StatelessWidget {
             ),
           ],
         ),
+        const BackupSection(),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Text(

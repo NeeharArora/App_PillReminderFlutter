@@ -53,6 +53,8 @@ class _MedFormScreenState extends State<MedFormScreen> {
   late int _interval = _old?.intervalDays ?? 2;
   late int _on = _old?.cycleOn ?? 21;
   late int _off = _old?.cycleOff ?? 7;
+  late int _hours = _old?.hoursBetween ?? 0;
+  late int _most = _old?.maxPerDay ?? 0;
   late List<int> _times = [...?_old?.times];
   DateTime? _start;
   late DateTime? _end = _old?.endDate;
@@ -154,6 +156,8 @@ class _MedFormScreenState extends State<MedFormScreen> {
       scheduleFrom: now,
       stock: !_tracks ? null : parseAmount(_stock.text),
       refillAt: parseAmount(_refillAt.text) ?? 7,
+      hoursBetween: _hours == 0 ? null : _hours,
+      maxPerDay: _most == 0 ? null : _most,
     );
     final changed =
         old == null ||
@@ -271,23 +275,24 @@ class _MedFormScreenState extends State<MedFormScreen> {
     int value,
     int min,
     int max,
-    ValueChanged<int> set,
-  ) => Padding(
+    ValueChanged<int> set, [
+    String unit = 'day',
+  ]) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
     child: Row(
       children: [
         Expanded(child: Text(label)),
         IconButton(
-          tooltip: 'Fewer days',
+          tooltip: 'Fewer ${unit}s',
           icon: const Icon(Icons.remove),
           onPressed: value > min ? () => setState(() => set(value - 1)) : null,
         ),
         Text(
-          '$value ${value == 1 ? 'day' : 'days'}',
+          value == 0 ? 'No limit' : '$value ${value == 1 ? unit : '${unit}s'}',
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         IconButton(
-          tooltip: 'More days',
+          tooltip: 'More ${unit}s',
           icon: const Icon(Icons.add),
           onPressed: value < max ? () => setState(() => set(value + 1)) : null,
         ),
@@ -471,6 +476,32 @@ class _MedFormScreenState extends State<MedFormScreen> {
                   ],
                 ],
               ),
+              if (!scheduled)
+                Section(
+                  title: 'Limits (optional)',
+                  footer:
+                      'Use the ones on the label or from your doctor or '
+                      'pharmacist. You get a warning before logging a dose '
+                      'that goes over them.',
+                  children: [
+                    _stepper(
+                      'Wait between doses',
+                      _hours,
+                      0,
+                      72,
+                      (v) => _hours = v,
+                      'hour',
+                    ),
+                    _stepper(
+                      'Most in 24 hours',
+                      _most,
+                      0,
+                      24,
+                      (v) => _most = v,
+                      'dose',
+                    ),
+                  ],
+                ),
               if (scheduled) ...[
                 Section(
                   title: 'Times',

@@ -43,14 +43,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
               tooltip: 'Share a 30-day summary',
               icon: const Icon(Icons.ios_share),
               onPressed: () {
-                final box = context.findRenderObject()! as RenderBox;
                 SharePlus.instance.share(
                   ShareParams(
                     text: buildReport(store.data, now),
                     subject: 'Medication summary',
-                    // iPad needs somewhere to attach the share popover.
-                    sharePositionOrigin:
-                        box.localToGlobal(Offset.zero) & box.size,
+                    sharePositionOrigin: shareOrigin(context),
                   ),
                 );
               },

@@ -69,6 +69,8 @@ class Medication {
     this.paused = false,
     this.stock,
     this.refillAt = 7,
+    this.hoursBetween,
+    this.maxPerDay,
   });
 
   final String id;
@@ -102,6 +104,12 @@ class Medication {
   final double? stock;
   final double refillAt;
 
+  /// Limits for an as-needed medication, set by the user. Null means none.
+  final int? hoursBetween;
+
+  /// Doses in any 24 hours, so that midnight doesn't start a fresh count.
+  final int? maxPerDay;
+
   bool get tracksStock => stock != null;
   String get title => strength.isEmpty ? name : '$name $strength';
 
@@ -126,6 +134,8 @@ class Medication {
         scheduleFrom: scheduleFrom ?? this.scheduleFrom,
         stock: stock ?? this.stock,
         refillAt: refillAt,
+        hoursBetween: hoursBetween,
+        maxPerDay: maxPerDay,
       );
 
   Map<String, Object?> toJson() => {
@@ -148,6 +158,8 @@ class Medication {
     'scheduleFrom': scheduleFrom.toIso8601String(),
     'stock': stock,
     'refillAt': refillAt,
+    'hoursBetween': hoursBetween,
+    'maxPerDay': maxPerDay,
   };
 
   factory Medication.fromJson(Map<String, dynamic> j) => Medication(
@@ -170,6 +182,8 @@ class Medication {
     scheduleFrom: DateTime.parse(j['scheduleFrom'] as String),
     stock: (j['stock'] as num?)?.toDouble(),
     refillAt: (j['refillAt'] as num).toDouble(),
+    hoursBetween: j['hoursBetween'] as int?,
+    maxPerDay: j['maxPerDay'] as int?,
   );
 }
 
@@ -210,6 +224,55 @@ class DoseLog {
 
   static String slotKey(String medId, DateTime slot) =>
       '$medId|${slot.toIso8601String()}';
+}
+
+class Appointment {
+  const Appointment({
+    required this.id,
+    required this.title,
+    required this.at,
+    this.place = '',
+    this.notes = '',
+    this.remindMinutes = 24 * 60,
+  });
+
+  final int id;
+  final String title;
+  final DateTime at;
+  final String place;
+  final String notes;
+
+  /// How long before [at] to remind, or null for no reminder.
+  final int? remindMinutes;
+
+  /// By the clock: "1 day before" 14:30 is 14:30 even when the clocks change.
+  DateTime? get remindAt => remindMinutes == null
+      ? null
+      : DateTime(
+          at.year,
+          at.month,
+          at.day,
+          at.hour,
+          at.minute - remindMinutes!,
+        );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'title': title,
+    'at': at.toIso8601String(),
+    'place': place,
+    'notes': notes,
+    'remindMinutes': remindMinutes,
+  };
+
+  factory Appointment.fromJson(Map<String, dynamic> j) => Appointment(
+    id: j['id'] as int,
+    title: j['title'] as String,
+    at: DateTime.parse(j['at'] as String),
+    place: j['place'] as String,
+    notes: j['notes'] as String,
+    remindMinutes: j['remindMinutes'] as int?,
+  );
 }
 
 class Settings {

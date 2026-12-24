@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:intl/intl.dart';
+
 import 'app_data.dart';
 import 'models.dart';
 
@@ -17,17 +19,20 @@ class PlannedReminder {
   final String title;
   final String body;
 
-  /// The scheduled time it is about, or null for the "open the app" notice.
+  /// The scheduled time it is about, or null when it isn't about a dose.
   final DateTime? slot;
 }
 
 class ReminderPlan {
-  const ReminderPlan(this.reminders, this.openSlots);
+  const ReminderPlan(this.reminders, this.openSlots, this.openIds);
   final List<PlannedReminder> reminders;
 
   /// Recent times with unanswered doses. Alerts on screen for any other time
   /// are out of date.
   final Set<DateTime> openSlots;
+
+  /// Alerts for appointments still to come, which stay on screen as well.
+  final Set<int> openIds;
 }
 
 /// iOS keeps at most 64 pending notifications per app and silently drops the
@@ -35,8 +40,12 @@ class ReminderPlan {
 /// "open the app" notice.
 const maxPending = 63;
 const _maxNudges = 20;
+const _maxAppointments = 10;
 const _horizonDays = 365;
 const keepAliveId = 1;
+
+/// Far below the ids of doses, which count minutes since 1970.
+int appointmentReminderId(Appointment a) => 100 + a.id;
 
 /// Stable per scheduled time, so scheduling again replaces instead of adding.
 int reminderId(DateTime slot, int step) =>
@@ -87,7 +96,15 @@ ReminderPlan planReminders(AppData data, DateTime now) {
   first.sort(byTime);
   nudges.sort(byTime);
   final keptNudges = nudges.take(_maxNudges).toList();
-  final room = maxPending - keptNudges.length;
+  final upcoming = data.appointmentsByTime
+      .where((a) => a.at.isAfter(now))
+      .toList();
+  final appointments = [
+    for (final a in upcoming)
+      if (a.remindAt?.isAfter(now) ?? false) _appointment(a, s.hideNames),
+  ]..sort(byTime);
+  final keptAppointments = appointments.take(_maxAppointments).toList();
+  final room = maxPending - keptNudges.length - keptAppointments.length;
   final kept = first.take(room).toList();
   final continues =
       truncated ||
@@ -103,6 +120,7 @@ ReminderPlan planReminders(AppData data, DateTime now) {
     [
       ...kept,
       ...keptNudges,
+      ...keptAppointments,
       if (continues && kept.isNotEmpty)
         PlannedReminder(
           id: keepAliveId,
@@ -114,8 +132,19 @@ ReminderPlan planReminders(AppData data, DateTime now) {
         ),
     ]..sort(byTime),
     openSlots,
+    {for (final a in upcoming) appointmentReminderId(a)},
   );
 }
+
+PlannedReminder _appointment(Appointment a, bool hideNames) => PlannedReminder(
+  id: appointmentReminderId(a),
+  at: a.remindAt!,
+  title: hideNames ? 'You have an appointment' : 'Appointment: ${a.title}',
+  body: [
+    DateFormat('EEEE, MMM d').add_jm().format(a.at),
+    if (!hideNames && a.place.isNotEmpty) a.place,
+  ].join(' · '),
+);
 
 PlannedReminder _reminder(
   AppData data,

@@ -198,6 +198,8 @@ Medication testMed(
   bool paused = false,
   double? stock,
   double refillAt = 7,
+  int? hoursBetween,
+  int? maxPerDay,
 }) => Medication(
   id: name.toLowerCase(),
   name: name,
@@ -215,6 +217,8 @@ Medication testMed(
   paused: paused,
   stock: stock,
   refillAt: refillAt,
+  hoursBetween: hoursBetween,
+  maxPerDay: maxPerDay,
 );
 
 DoseLog testLog(
@@ -291,6 +295,7 @@ AppData seededData() {
       frequency: Frequency.asNeeded,
       amount: 2,
       stock: 38,
+      hoursBetween: 6,
     ),
     testMed(
       'Prednisone',
@@ -344,6 +349,24 @@ AppData seededData() {
       DateTime(today.year, today.month, today.day, hour, minute),
     );
   }
+
+  data
+    ..saveAppointment(
+      Appointment(
+        id: 1,
+        title: 'Dr. Okafor, blood pressure check',
+        at: today.add(const Duration(hours: 15, minutes: 30)),
+        place: 'Riverside Clinic, room 4',
+        notes: 'Ask about the dizziness in the mornings',
+      ),
+    )
+    ..saveAppointment(
+      Appointment(
+        id: 2,
+        title: 'Eye test',
+        at: addDays(today, -20).add(const Duration(hours: 9)),
+      ),
+    );
 
   take('metformin', 8, 4);
   take('amlodipine', 8, 4);

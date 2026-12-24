@@ -35,6 +35,17 @@ class Dose {
   bool get isDue => isOpen && med != null && !med!.paused;
 }
 
+/// Why another as-needed dose should wait.
+class DoseLimit {
+  const DoseLimit(this.until, {required this.tooMany});
+
+  /// When the next dose fits the limits again.
+  final DateTime until;
+
+  /// The daily maximum is reached, rather than the last dose being too recent.
+  final bool tooMany;
+}
+
 /// Everything the app stores, and the rules that change it. It knows nothing
 /// about Flutter, storage or notifications. The app and the background
 /// notification handler both use it.
@@ -43,9 +54,11 @@ class AppData {
     Map<String, Medication>? meds,
     Map<String, DoseLog>? logs,
     Map<DateTime, DateTime>? snoozes,
+    Map<int, Appointment>? appointments,
     this.settings = const Settings(),
   }) : meds = meds ?? {},
-       snoozes = snoozes ?? {} {
+       snoozes = snoozes ?? {},
+       appointments = appointments ?? {} {
     logs?.values.forEach(_put);
   }
 
@@ -59,6 +72,7 @@ class AppData {
 
   /// Scheduled time → when to remind again.
   final Map<DateTime, DateTime> snoozes;
+  final Map<int, Appointment> appointments;
   Settings settings;
 
   // ---- Reading ----
@@ -126,6 +140,37 @@ class AppData {
   List<DoseLog> asNeededOn(DateTime day) =>
       _logsOn(day).where((l) => l.asNeeded).toList()
         ..sort((a, b) => a.at.compareTo(b.at));
+
+  List<Appointment> get appointmentsByTime =>
+      appointments.values.toList()..sort((a, b) => a.at.compareTo(b.at));
+
+  List<Appointment> appointmentsOn(DateTime day) =>
+      appointmentsByTime.where((a) => dayOf(a.at) == dayOf(day)).toList();
+
+  /// The limit another dose of [m] would break now, or null if it fits.
+  DoseLimit? asNeededLimit(Medication m, DateTime now) {
+    final hours = m.hoursBetween, most = m.maxPerDay;
+    if (hours == null && most == null) return null;
+    // By the time taken. A scheduled dose may be filed under a nearby day.
+    final taken = [
+      for (var i = -1; i <= 4; i++)
+        for (final l in _logsOn(addDays(now, -i)))
+          if (l.medId == m.id && l.status == DoseStatus.taken) l.at,
+    ]..sort();
+    if (taken.isEmpty) return null;
+    DoseLimit? limit;
+    if (hours != null) {
+      final until = taken.last.add(Duration(hours: hours));
+      if (until.isAfter(now)) limit = DoseLimit(until, tooMany: false);
+    }
+    if (most != null && taken.length >= most) {
+      final until = taken[taken.length - most].add(const Duration(hours: 24));
+      if (until.isAfter(now) && !(limit?.until.isAfter(until) ?? false)) {
+        limit = DoseLimit(until, tooMany: true);
+      }
+    }
+    return limit;
+  }
 
   /// Editing or pausing writes today's overdue doses to the log, but they only
   /// count as missed once the day is over.
@@ -402,6 +447,24 @@ class AppData {
     if (removed != null) _putBack(removed);
   }
 
+  int get nextAppointmentId => appointments.keys.fold(0, max) + 1;
+
+  void saveAppointment(Appointment a) => appointments[a.id] = a;
+
+  void deleteAppointment(int id) => appointments.remove(id);
+
+  /// Makes data from a backup safe to use now. What happened after an older
+  /// backup is unknown, so those doses are neither missed nor asked for.
+  void resumeFrom(DateTime savedAt, DateTime now) {
+    snoozes.clear();
+    if (dayOf(savedAt) == dayOf(now)) return;
+    for (final m in meds.values.toList()) {
+      if (m.scheduleFrom.isBefore(now)) {
+        meds[m.id] = m.copyWith(scheduleFrom: floorMinute(now));
+      }
+    }
+  }
+
   void refill(String medId, double quantity) {
     final m = meds[medId];
     if (m == null) return;
@@ -442,6 +505,7 @@ class AppData {
         e.key.toIso8601String(): e.value.toIso8601String(),
     },
     'settings': settings.toJson(),
+    'appointments': [for (final a in appointments.values) a.toJson()],
   };
 
   /// Years of doses have to stay small, because iOS preferences are not made
@@ -505,6 +569,10 @@ class AppData {
     for (final m in j['meds'] as List) {
       final med = Medication.fromJson(m as Map<String, dynamic>);
       data.meds[med.id] = med;
+    }
+    // Missing in data saved by the first version.
+    for (final a in j['appointments'] as List? ?? const []) {
+      data.saveAppointment(Appointment.fromJson(a as Map<String, dynamic>));
     }
     for (final group in (j['logs'] as List).cast<Map<String, dynamic>>()) {
       for (final row in (group['doses'] as List).cast<List<dynamic>>()) {

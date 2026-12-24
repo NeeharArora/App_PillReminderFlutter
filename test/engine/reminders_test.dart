@@ -44,12 +44,17 @@ void main() {
         {'id': 50, 'payload': first.toIso8601String()},
         {'id': 51, 'payload': second.toIso8601String()},
         {'id': keepAliveId, 'payload': ''},
+        // An appointment still to come stays on screen, a past one goes.
+        {'id': 101, 'payload': ''},
+        {'id': 102, 'payload': ''},
       ],
       _ => null,
     };
     final snoozed = first.add(const Duration(microseconds: 123456));
-    await LocalReminders().sync(ReminderPlan([reminder(10, snoozed)], {first}));
-    expect(argsOf('cancel'), [99, 51, keepAliveId]);
+    await LocalReminders().sync(
+      ReminderPlan([reminder(10, snoozed)], {first}, {101}),
+    );
+    expect(argsOf('cancel'), [99, 51, keepAliveId, 102]);
     final args = argsOf('zonedSchedule').single! as Map;
     expect(args['id'], 10);
     expect(
@@ -68,7 +73,7 @@ void main() {
     };
     await expectLater(
       LocalReminders().sync(
-        ReminderPlan([reminder(1, first), reminder(2, second)], {}),
+        ReminderPlan([reminder(1, first), reminder(2, second)], {}, {}),
       ),
       throwsA(isA<PlatformException>()),
     );

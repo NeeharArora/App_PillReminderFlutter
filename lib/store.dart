@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'app_data.dart';
+import 'backup.dart';
 import 'models.dart';
 import 'planner.dart';
 import 'reminders.dart';
@@ -138,6 +139,23 @@ class Store extends ChangeNotifier {
     if (m.frequency != Frequency.asNeeded && remindersAllowed == false) {
       await enableReminders();
     }
+  }
+
+  Future<void> saveAppointment(Appointment a) async {
+    await _run((d) => d.saveAppointment(a));
+    if (a.remindMinutes != null && remindersAllowed == false) {
+      await enableReminders();
+    }
+  }
+
+  Future<void> deleteAppointment(int id) =>
+      _run((d) => d.deleteAppointment(id));
+
+  /// Replaces everything on this phone.
+  Future<void> restore(Backup backup) async {
+    await _run((_) => data = backup.data..resumeFrom(backup.savedAt, now));
+    dataUnreadable = false;
+    notifyListeners();
   }
 
   Future<void> enableReminders() async {

@@ -138,6 +138,12 @@ String dayText(DateTime day, DateTime now) =>
       _ => DateFormat('EEEE, MMM d').format(day),
     };
 
+/// "today", "tomorrow", "Friday, Mar 20", for use inside a sentence.
+String dayInText(DateTime day, DateTime now) {
+  final s = dayText(day, now);
+  return daysBetween(dayOf(now), day).abs() <= 1 ? s.toLowerCase() : s;
+}
+
 String scheduleText(BuildContext context, Medication m) {
   if (m.frequency == Frequency.asNeeded) return 'As needed';
   final days = switch (m.frequency) {
@@ -367,6 +373,15 @@ Future<DateTime?> pickWheel(
   );
 }
 
+/// iPad attaches the share popover to the button that opened it.
+Rect shareOrigin(BuildContext context) {
+  final box = context.findRenderObject()! as RenderBox;
+  return box.localToGlobal(Offset.zero) & box.size;
+}
+
+void showMessage(BuildContext context, String text) =>
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
 Future<bool> confirm(
   BuildContext context, {
   required String title,
@@ -385,6 +400,10 @@ Future<bool> confirm(
           ),
           CupertinoDialogAction(
             isDestructiveAction: true,
+            // The system red is too faint to read easily.
+            textStyle: TextStyle(
+              color: statusColor(context, DoseStatus.missed),
+            ),
             onPressed: () => Navigator.pop(context, true),
             child: Text(action),
           ),

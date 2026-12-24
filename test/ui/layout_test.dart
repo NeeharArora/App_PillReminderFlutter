@@ -38,9 +38,23 @@ Future<void> tour(TestApp app, Future<void> Function(String) check) async {
   await dismiss();
   await dismiss();
   await scrollThrough('today', list);
+  await tester.drag(list, const Offset(0, 5000));
+  await tester.pumpAndSettle();
+  await app.tapText('Log a dose');
+  app.now = app.now.add(const Duration(minutes: 1));
+  await app.tapText('Log a dose');
+  await check('too soon');
+  await app.tapText('Cancel');
 
   await app.tab('Medications');
   await scrollThrough('medications', list);
+  await app.tapText('Doctor appointments');
+  await scrollThrough('appointments', list);
+  await app.tap(find.byTooltip('Add appointment'));
+  await app.tapText('Save');
+  await scrollThrough('form: appointment', list);
+  await app.tap(find.byTooltip('Close'));
+  await app.tap(find.byType(BackButton));
   await tester.drag(list, const Offset(0, 5000));
   await tester.pumpAndSettle();
   await app.tapText('Metformin 500 mg');
@@ -63,6 +77,11 @@ Future<void> tour(TestApp app, Future<void> Function(String) check) async {
   ]) {
     await app.tapText(frequency);
     await check('form: $frequency');
+    if (frequency == 'Only when needed') {
+      await tester.ensureVisible(find.text('Most in 24 hours'));
+      await tester.pumpAndSettle();
+      await check('form: limits');
+    }
   }
   await tester.drag(form, const Offset(0, 5000));
   await tester.pumpAndSettle();
