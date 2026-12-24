@@ -1,8 +1,17 @@
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_data.dart';
 import '../models.dart';
 import 'common.dart';
+
+/// The time a one-tap "taken" records, or null for now. Ticking off a dose
+/// from an earlier day means it was taken then, not now.
+DateTime? oneTapTime(Dose dose, DateTime now) =>
+    dayOf(dose.slot) == dayOf(now) ||
+        now.difference(dose.slot) < const Duration(hours: 12)
+    ? null
+    : dose.slot;
 
 /// One scheduled dose: tap the circle to take it, the row for more.
 class DoseTile extends StatelessWidget {
@@ -21,7 +30,10 @@ class DoseTile extends StatelessWidget {
     final snoozed = dose.isOpen ? store.data.snoozes[dose.slot] : null;
     final (String? note, Color? color) = switch (status) {
       DoseStatus.taken => (
-        'Taken at ${timeText(context, dose.log!.at)}',
+        dayOf(dose.log!.at) == dayOf(dose.slot)
+            ? 'Taken at ${timeText(context, dose.log!.at)}'
+            : 'Taken ${DateFormat.MMMd().format(dose.log!.at)} at '
+                  '${timeText(context, dose.log!.at)}',
         statusColor(context, DoseStatus.taken),
       ),
       DoseStatus.skipped => (
@@ -41,59 +53,69 @@ class DoseTile extends StatelessWidget {
       if (dose.med?.instructions.isNotEmpty ?? false) dose.med!.instructions,
     ].join(' · ');
 
-    return InkWell(
-      onTap: () => showSheet(context, (_) => _DoseSheet(dose)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
-        child: Row(
-          children: [
-            MedIcon(color: dose.color, form: dose.med?.form),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    dose.name,
-                    style: t.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Text(
-                    detail,
-                    style: t.textTheme.bodyMedium?.copyWith(
-                      color: t.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  if (note != null)
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: () => showSheet(context, (_) => _DoseSheet(dose)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+          child: Row(
+            children: [
+              MedIcon(color: dose.color, form: dose.med?.form),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      note,
-                      style: t.textTheme.bodyMedium?.copyWith(
-                        color: color,
+                      dose.name,
+                      style: t.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                ],
+                    Text(
+                      detail,
+                      style: t.textTheme.bodyMedium?.copyWith(
+                        color: t.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (note != null)
+                      Text(
+                        note,
+                        style: t.textTheme.bodyMedium?.copyWith(
+                          color: color,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            IconButton(
-              iconSize: 32,
-              tooltip: taken
-                  ? 'Undo ${dose.name}'
-                  : 'Mark ${dose.name} as taken',
-              color: taken ? color : t.colorScheme.outline,
-              icon: Icon(
-                taken
-                    ? Icons.check_circle
-                    : status == DoseStatus.skipped
-                    ? Icons.remove_circle_outline
-                    : Icons.circle_outlined,
+              IconButton(
+                iconSize: 32,
+                tooltip: taken
+                    ? 'Undo ${dose.name}'
+                    : 'Mark ${dose.name} as taken',
+                color: taken ? color : t.colorScheme.outline,
+                icon: Icon(
+                  taken
+                      ? Icons.check_circle
+                      : status == DoseStatus.skipped
+                      ? Icons.remove_circle_outline
+                      : Icons.circle_outlined,
+                ),
+                onPressed: () {
+                  final now = store.now;
+                  if (!taken) {
+                    store.answer(dose, DoseStatus.taken, oneTapTime(dose, now));
+                  } else if (now.difference(dose.log!.at).abs() >
+                      const Duration(seconds: 1)) {
+                    // A shaky double tap must not take the dose back.
+                    store.undo(dose);
+                  }
+                },
               ),
-              onPressed: () => taken
-                  ? store.undo(dose)
-                  : store.answer(dose, DoseStatus.taken),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -101,13 +123,21 @@ class DoseTile extends StatelessWidget {
 }
 
 class _DoseSheet extends StatelessWidget {
-  const _DoseSheet(this.dose);
-  final Dose dose;
+  const _DoseSheet(this.opened);
+  final Dose opened;
 
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final now = store.now;
+    // It may have been answered from a notification since the sheet opened.
+    final dose =
+        store.data
+            .dosesOn(opened.slot)
+            .where((d) => d.medId == opened.medId && d.slot == opened.slot)
+            .firstOrNull ??
+        opened;
+    final earlier = oneTapTime(dose, now);
     void act(Future<void> Function() f) {
       Navigator.pop(context);
       f();
@@ -127,6 +157,7 @@ class _DoseSheet extends StatelessWidget {
           Text(
             '${dose.quantity} · ${dayText(dose.slot, now)} at '
             '${timeText(context, dose.slot)}',
+            textAlign: TextAlign.center,
           ),
           const SizedBox(height: 16),
           Section(
@@ -134,8 +165,9 @@ class _DoseSheet extends StatelessWidget {
               if (dose.status != DoseStatus.taken)
                 ListTile(
                   leading: const Icon(Icons.check_circle_outline),
-                  title: const Text('Taken now'),
-                  onTap: () => act(() => store.answer(dose, DoseStatus.taken)),
+                  title: Text(earlier == null ? 'Taken now' : 'Taken on time'),
+                  onTap: () =>
+                      act(() => store.answer(dose, DoseStatus.taken, earlier)),
                 ),
               ListTile(
                 leading: const Icon(Icons.schedule),
@@ -151,7 +183,7 @@ class _DoseSheet extends StatelessWidget {
                   final at = await pickWheel(
                     context,
                     title: 'When did you take it?',
-                    initial: initial.isAfter(now) ? now : initial,
+                    initial: initial,
                     max: now,
                     withDate: true,
                   );

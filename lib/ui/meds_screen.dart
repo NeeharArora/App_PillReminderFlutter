@@ -78,15 +78,24 @@ class _MedRow extends StatelessWidget {
   );
 }
 
-class MedDetailScreen extends StatelessWidget {
+class MedDetailScreen extends StatefulWidget {
   const MedDetailScreen(this.id, {super.key});
   final String id;
+  @override
+  State<MedDetailScreen> createState() => _MedDetailScreenState();
+}
+
+class _MedDetailScreenState extends State<MedDetailScreen> {
+  /// Kept so the page doesn't go blank while it slides away after a delete.
+  Medication? _last;
 
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
-    final m = store.data.meds[id];
+    final id = widget.id;
+    final m = store.data.meds[id] ?? _last;
     if (m == null) return const Scaffold();
+    _last = m;
     final t = Theme.of(context).textTheme;
     final a = store.data.adherence(store.now, 30, medId: id);
     final days = store.data.daysOfSupply(m, store.now);
@@ -130,15 +139,9 @@ class MedDetailScreen extends StatelessWidget {
                 ),
               ),
               if (m.endDate != null)
-                ListTile(
-                  title: const Text('Last day'),
-                  trailing: Text(DateFormat.yMMMd().format(m.endDate!)),
-                ),
+                ValueRow('Last day', DateFormat.yMMMd().format(m.endDate!)),
               if (a.total > 0)
-                ListTile(
-                  title: const Text('Last 30 days'),
-                  trailing: Text('${a.taken} of ${a.total} taken'),
-                ),
+                ValueRow('Last 30 days', '${a.taken} of ${a.total} taken'),
             ],
           ),
           if (m.tracksStock)
@@ -154,7 +157,7 @@ class MedDetailScreen extends StatelessWidget {
                             ? 'Not enough for the next dose'
                             : 'Lasts about $days ${days == 1 ? 'day' : 'days'}',
                       'Refill alert at ${formatNumber(m.refillAt)}',
-                    ].join(' · '),
+                    ].join('\n'),
                   ),
                   trailing: FilledButton.tonal(
                     onPressed: () => showRefill(context, m),
@@ -228,7 +231,7 @@ class _RefillSheetState extends State<_RefillSheet> {
           Text(
             'Add to ${widget.m.title}',
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleLarge,
+            style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 16),
           TextField(
@@ -236,7 +239,7 @@ class _RefillSheetState extends State<_RefillSheet> {
             autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
-              labelText: 'How many did you get?',
+              labelText: 'Amount to add',
               suffixText: widget.m.form.units,
             ),
             onChanged: (_) => setState(() {}),
