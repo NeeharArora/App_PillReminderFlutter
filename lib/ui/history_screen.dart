@@ -1,11 +1,11 @@
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../app_data.dart';
 import '../models.dart';
 import 'common.dart';
 import 'dose_tile.dart';
+import 'report_sheet.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -38,20 +38,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
       children: [
         PageTitle(
           'History',
-          trailing: Builder(
-            builder: (context) => IconButton(
-              tooltip: 'Share a 30-day summary',
-              icon: const Icon(Icons.ios_share),
-              onPressed: () {
-                SharePlus.instance.share(
-                  ShareParams(
-                    text: buildReport(store.data, now),
-                    subject: 'Medication summary',
-                    sharePositionOrigin: shareOrigin(context),
-                  ),
-                );
-              },
-            ),
+          trailing: IconButton(
+            tooltip: 'Share with your doctor',
+            icon: const Icon(Icons.ios_share),
+            onPressed: () =>
+                showSheet<void>(context, (_) => const ReportSheet()),
           ),
         ),
         Row(
@@ -325,43 +316,4 @@ class _Month extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Plain text, so it can go in an email, a message or a note.
-String buildReport(AppData data, DateTime now) {
-  final date = DateFormat.yMMMd();
-  final time = DateFormat('MMM d, HH:mm');
-  final from = addDays(dayOf(now), -29);
-  final logs =
-      data.logs.values
-          .where((l) => !l.day.isBefore(from) && AppData.isFinal(l, now))
-          .toList()
-        ..sort((a, b) => (a.slot ?? a.at).compareTo(b.slot ?? b.at));
-  final byMed = <String, List<DoseLog>>{};
-  for (final l in logs) {
-    (byMed[l.medId] ??= []).add(l);
-  }
-  final out = StringBuffer(
-    'Medication summary, ${date.format(from)} to ${date.format(now)}\n',
-  );
-  for (final list in byMed.values) {
-    final scheduled = list.where((l) => !l.asNeeded).toList();
-    int count(DoseStatus s) => scheduled.where((l) => l.status == s).length;
-    out.write('\n${list.last.name}\n');
-    if (scheduled.isNotEmpty) {
-      out.writeln(
-        'Taken ${count(DoseStatus.taken)} of ${scheduled.length}, '
-        'skipped ${count(DoseStatus.skipped)}, '
-        'missed ${count(DoseStatus.missed)}',
-      );
-      for (final l in scheduled.where((l) => l.status != DoseStatus.taken)) {
-        out.writeln('  ${l.status.name}: ${time.format(l.slot!)}');
-      }
-    }
-    for (final l in list.where((l) => l.asNeeded)) {
-      out.writeln('  as needed: ${time.format(l.at)}, ${l.quantity}');
-    }
-  }
-  if (byMed.isEmpty) out.write('\nNo doses recorded.\n');
-  return out.toString();
 }

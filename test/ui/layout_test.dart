@@ -93,6 +93,15 @@ Future<void> tour(TestApp app, Future<void> Function(String) check) async {
 
   await app.tab('History');
   await scrollThrough('history', list);
+  await tester.drag(list, const Offset(0, 5000));
+  await tester.pumpAndSettle();
+  await app.tap(find.byTooltip('Share with your doctor'));
+  await scrollThrough('report sheet', find.byType(SingleChildScrollView));
+  app.keyboard(true);
+  await tester.pumpAndSettle();
+  await check('report sheet, typing');
+  app.keyboard(false);
+  await dismiss();
   await app.tab('Settings');
   await scrollThrough('settings', list);
 }

@@ -161,6 +161,17 @@ final scenes =
           await snap('_end');
         },
       ),
+      'report': (
+        seededData,
+        (app, snap) async {
+          await app.tab('History');
+          await app.tap(find.byTooltip('Share with your doctor'));
+          await snap('');
+          await app.tester.ensureVisible(find.text('Share'));
+          await app.tester.pumpAndSettle();
+          await snap('_end');
+        },
+      ),
       'settings': (
         seededData,
         (app, snap) async {

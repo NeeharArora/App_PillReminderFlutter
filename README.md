@@ -43,6 +43,7 @@ and keeps the pictures with the run for a week.
 - `lib/store.dart` runs changes one at a time: take in the queue, change, save,
   reschedule.
 - `lib/storage.dart` saves everything as one record on the phone.
+- `lib/report.dart` makes the PDF report and medication card for a doctor.
 - `lib/ui/` has the screens.
 
 ## Known limits
