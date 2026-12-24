@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'app_data.dart';
 import 'backup.dart';
+import 'health.dart';
 import 'models.dart';
 import 'photos.dart';
 import 'planner.dart';
@@ -183,6 +184,9 @@ class Store extends ChangeNotifier {
         if (photos.file(name) case final f?) name: f.readAsBytesSync(),
     },
   );
+
+  Future<void> saveReading(HealthReading r) => _run((d) => d.saveReading(r));
+  Future<void> deleteReading(int id) => _run((d) => d.deleteReading(id));
 
   /// Replaces everything on this phone.
   Future<void> restore(Backup backup) async {

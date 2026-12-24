@@ -1,6 +1,7 @@
 import 'dart:collection';
 import 'dart:math';
 
+import 'health.dart';
 import 'models.dart';
 
 /// One scheduled dose as shown on a day: the live schedule merged with the log.
@@ -55,10 +56,12 @@ class AppData {
     Map<String, DoseLog>? logs,
     Map<DateTime, DateTime>? snoozes,
     Map<int, Appointment>? appointments,
+    Map<int, HealthReading>? readings,
     this.settings = const Settings(),
   }) : meds = meds ?? {},
        snoozes = snoozes ?? {},
-       appointments = appointments ?? {} {
+       appointments = appointments ?? {},
+       readings = readings ?? {} {
     logs?.values.forEach(_put);
   }
 
@@ -73,6 +76,7 @@ class AppData {
   /// Scheduled time → when to remind again.
   final Map<DateTime, DateTime> snoozes;
   final Map<int, Appointment> appointments;
+  final Map<int, HealthReading> readings;
   Settings settings;
 
   // ---- Reading ----
@@ -146,6 +150,13 @@ class AppData {
 
   List<Appointment> appointmentsOn(DateTime day) =>
       appointmentsByTime.where((a) => dayOf(a.at) == dayOf(day)).toList();
+
+  /// Newest first.
+  List<HealthReading> readingsOf(HealthKind kind) =>
+      readings.values.where((r) => r.kind == kind).toList()..sort((a, b) {
+        final c = b.at.compareTo(a.at);
+        return c != 0 ? c : b.id.compareTo(a.id);
+      });
 
   /// The limit another dose of [m] would break now, or null if it fits.
   DoseLimit? asNeededLimit(Medication m, DateTime now) {
@@ -461,6 +472,21 @@ class AppData {
 
   void deleteAppointment(int id) => appointments.remove(id);
 
+  int get nextReadingId => readings.keys.fold(0, max) + 1;
+
+  /// The unit of a new reading is kept for the next one.
+  void saveReading(HealthReading r) {
+    final isNew = !readings.containsKey(r.id);
+    readings[r.id] = r;
+    if (isNew && r.unit != null) {
+      settings = settings.copyWith(
+        healthUnits: {...settings.healthUnits, r.kind: r.unit!},
+      );
+    }
+  }
+
+  void deleteReading(int id) => readings.remove(id);
+
   /// Makes data from a backup safe to use now. What happened after an older
   /// backup is unknown, so those doses are neither missed nor asked for.
   void resumeFrom(DateTime savedAt, DateTime now) {
@@ -514,6 +540,7 @@ class AppData {
     },
     'settings': settings.toJson(),
     'appointments': [for (final a in appointments.values) a.toJson()],
+    'readings': [for (final r in readings.values) r.toJson()],
   };
 
   /// Years of doses have to stay small, because iOS preferences are not made
@@ -584,6 +611,10 @@ class AppData {
     // Missing in data saved by the first version.
     for (final a in j['appointments'] as List? ?? const []) {
       data.saveAppointment(Appointment.fromJson(a as Map<String, dynamic>));
+    }
+    for (final r in j['readings'] as List? ?? const []) {
+      final reading = HealthReading.fromJson(r as Map<String, dynamic>);
+      data.readings[reading.id] = reading;
     }
     for (final group in (j['logs'] as List).cast<Map<String, dynamic>>()) {
       for (final row in (group['doses'] as List).cast<List<dynamic>>()) {

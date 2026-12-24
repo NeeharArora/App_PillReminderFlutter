@@ -476,7 +476,8 @@ void main() {
       await app.tap(takeButton('Aspirin'));
       expect(app.store.data.logs.values.single.at, at(8, 0, 10));
       expect(find.text('Taken at 8:00 AM'), findsOneWidget);
-      expect(find.text('1 of 1 taken'), findsOneWidget);
+      // Scrolled off the top by now.
+      expect(find.text('1 of 1 taken', skipOffstage: false), findsOneWidget);
       expect(app.med('Aspirin').stock, 9);
 
       await app.tapText('Aspirin');

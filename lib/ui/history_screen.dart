@@ -7,6 +7,7 @@ import '../models.dart';
 import 'common.dart';
 import 'dose_tile.dart';
 import 'note_sheet.dart';
+import 'health_screen.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -158,6 +159,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               ),
           ],
         ),
+        const HealthLink(),
       ],
     );
   }
