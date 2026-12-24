@@ -6,21 +6,20 @@ cd "$(dirname "$0")/.."
 mkdir -p "${1:-build/shots}"
 shots=$(cd "${1:-build/shots}" && pwd)
 
-# The plain iPhone on the newest iOS that is installed.
-udid=$(xcrun simctl list devices available -j | jq -r '
-  [.devices | to_entries | sort_by(.key)[] | select(.key | test("iOS")) | .value[]
-   | select(.name | test("^iPhone [0-9]+$"))] | last | .udid')
-xcrun simctl list devices available | grep -B 20 "$udid" | grep -E "^--|$udid"
-xcrun simctl boot "$udid" || true # it may be running already
-
 # Not with "flutter test": on GitHub's Macs it often never notices that the app
 # has started. The tests also run by themselves, and write to a file here.
+# Built before the simulator starts, which keeps a small Mac busy for minutes.
 FLUTTER_XCODE_ARCHS=$(uname -m) flutter build ios --simulator --debug --no-pub \
   -t integration_test/app_test.dart --dart-define=SHOTS="$shots"
 app=build/ios/iphonesimulator/Runner.app
 id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
 
-xcrun simctl bootstatus "$udid" | tail -1
+# The plain iPhone on the newest iOS that is installed.
+udid=$(xcrun simctl list devices available -j | jq -r '
+  [.devices | to_entries | sort_by(.key)[] | select(.key | test("iOS")) | .value[]
+   | select(.name | test("^iPhone [0-9]+$"))] | last | .udid')
+xcrun simctl list devices available | grep -B 20 "$udid" | grep -E "^--|$udid"
+xcrun simctl bootstatus "$udid" -b | tail -1
 xcrun simctl status_bar "$udid" override --time 10:20 \
   --batteryState charged --batteryLevel 100
 xcrun simctl install "$udid" "$app"
