@@ -56,7 +56,7 @@ jobs:
   ios-simulator:
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
-    timeout-minutes: 55
+    timeout-minutes: 45
     steps:
       # Its first use takes minutes, so let that pass during the setup.
       - run: nohup xcrun simctl list devices > /dev/null 2>&1 &
@@ -69,7 +69,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Test on an iPhone simulator
         run: integration_test/run_on_simulator.sh build/shots
-        timeout-minutes: 45
+        timeout-minutes: 35
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

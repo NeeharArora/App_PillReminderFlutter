@@ -3,6 +3,7 @@
 /// permission prompt. See run_on_simulator.sh.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -144,7 +145,22 @@ Future<Store> open(
 /// Stops the app's timer.
 Future<void> close(WidgetTester tester) => tester.pumpWidget(const SizedBox());
 
-void main() {
+/// Also writes what is printed, results included, where run_on_simulator.sh
+/// reads it.
+void main() => runZoned(
+  _tests,
+  zoneSpecification: ZoneSpecification(
+    print: (self, parent, zone, line) {
+      if (_shots.isNotEmpty) {
+        File('$_shots/log.txt')
+            .writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
+      }
+      parent.print(zone, line);
+    },
+  ),
+);
+
+void _tests() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(clearPhone);

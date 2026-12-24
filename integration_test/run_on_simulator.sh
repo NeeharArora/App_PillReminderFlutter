@@ -13,56 +13,56 @@ udid=$(xcrun simctl list devices available -j | jq -r '
 xcrun simctl list devices available | grep -B 20 "$udid" | grep -E "^--|$udid"
 xcrun simctl boot "$udid" || true # it may be running already
 
-# The test asks for a picture by creating a file. The app can't take one of the
-# whole screen itself.
-(
-  shopt -s nullglob
-  # Starting up goes on while the app is built.
-  xcrun simctl bootstatus "$udid" | tail -1
-  xcrun simctl status_bar "$udid" override --time 10:20 \
-    --batteryState charged --batteryLevel 100 || true
+# Not with "flutter test": on GitHub's Macs it often never notices that the app
+# has started. The tests also run by themselves, and write to a file here.
+FLUTTER_XCODE_ARCHS=$(uname -m) flutter build ios --simulator --debug --no-pub \
+  -t integration_test/app_test.dart --dart-define=SHOTS="$shots"
+app=build/ios/iphonesimulator/Runner.app
+id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+
+xcrun simctl bootstatus "$udid" | tail -1
+xcrun simctl status_bar "$udid" override --time 10:20 \
+  --batteryState charged --batteryLevel 100
+xcrun simctl install "$udid" "$app"
+
+# Shows the log as it grows, and takes the pictures that the app asks for by
+# creating a file. It can't take one of the whole screen itself.
+run() {
+  local log="$shots/log.txt" pid lines shown=0 since=$SECONDS request
+  : > "$log"
+  pid=$(xcrun simctl launch --terminate-running-process "$udid" "$id" |
+    awk '{print $NF}')
+  [[ -n "$pid" ]] || return 75
   while sleep 0.2; do
     for request in "$shots"/*.request; do
-      xcrun simctl io "$udid" screenshot "${request%.request}.png" || true
+      [[ -e "$request" ]] || continue
+      xcrun simctl io "$udid" screenshot "${request%.request}.png" 2> /dev/null ||
+        true
       rm -f "${request:?}"
     done
-  done
-) &
-watcher=$!
-trap 'kill $watcher' EXIT
-
-# GitHub's Macs now and then stall, at the start of the app or halfway. Once the
-# app is built, no step is silent for long, so five quiet minutes give it away.
-run() {
-  local log pid size last=0 since=$SECONDS
-  log=$(mktemp)
-  flutter test --no-pub integration_test -d "$udid" \
-    --dart-define=SHOTS="$shots" > >(tee "$log") 2>&1 &
-  pid=$!
-  while kill -0 $pid 2> /dev/null; do
-    sleep 2
-    size=$(wc -c < "$log")
-    if ((size != last)) || ! grep -q 'Xcode build done' "$log"; then
-      last=$size
+    lines=$(wc -l < "$log")
+    if ((lines > shown)); then
+      sed -n "$((shown + 1)),${lines}p" "$log"
+      shown=$lines
       since=$SECONDS
+      grep -q 'All tests passed!$' "$log" && return 0
+      grep -q 'Some tests failed\.$' "$log" && return 1
+    elif ! kill -0 "$pid" 2> /dev/null; then
+      echo 'The app has crashed.'
+      return 1
     elif ((SECONDS - since > 300)); then
-      echo 'Nothing has happened for five minutes. What is running:'
-      ps -axo etime,command | grep -E '[s]imctl|[R]unner.app' | cut -c 1-300 || true
-      pkill -P $pid || true
-      kill $pid || true
+      echo 'Nothing has happened for five minutes.'
       return 75
     fi
   done
-  wait $pid
 }
 
 result=0
 run || result=$?
 if ((result == 75)); then
-  echo 'Restarting the simulator and trying once more.'
-  xcrun simctl shutdown "$udid" || true
-  xcrun simctl bootstatus "$udid" -b | tail -1
+  echo 'Trying once more.'
   result=0
   run || result=$?
 fi
+xcrun simctl terminate "$udid" "$id" || true
 exit $result
