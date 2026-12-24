@@ -127,13 +127,19 @@ class AppData {
       _logsOn(day).where((l) => l.asNeeded).toList()
         ..sort((a, b) => a.at.compareTo(b.at));
 
+  /// Editing or pausing writes today's overdue doses to the log, but they only
+  /// count as missed once the day is over.
+  static bool isFinal(DoseLog l, DateTime now) =>
+      l.status != DoseStatus.missed || l.day.isBefore(dayOf(now));
+
   /// Taken and total scheduled doses over [days] days ending at [now].
   /// Doses still open today are left out: they are not missed yet.
   ({int taken, int total}) adherence(DateTime now, int days, {String? medId}) {
     var taken = 0, total = 0;
     for (var i = 0; i < days; i++) {
       for (final l in _logsOn(addDays(now, -i))) {
-        if (l.asNeeded || (medId != null && l.medId != medId)) continue;
+        if (l.asNeeded || !isFinal(l, now)) continue;
+        if (medId != null && l.medId != medId) continue;
         total++;
         if (l.status == DoseStatus.taken) taken++;
       }
@@ -161,6 +167,13 @@ class AppData {
     }
     return null;
   }
+
+  /// Time for a refill. A course that ends before the supply does needs none.
+  bool isLow(Medication m, DateTime now) =>
+      m.tracksStock &&
+      m.stock! <= m.refillAt &&
+      !m.paused &&
+      (m.endDate == null || daysOfSupply(m, now) != null);
 
   // ---- Changing ----
 
@@ -215,48 +228,67 @@ class AppData {
       meds[m.id] = m.copyWith(scheduleFrom: floorMinute(now));
       return;
     }
-    var from = old.scheduleFrom;
-    var replaced = 0;
     if (scheduleChanged) {
       _close(old, now);
-      (from, replaced) = _startOf(m, now);
+      final open = _openOn(m.id, now);
+      meds[m.id] = m;
+      _restart(m, now, open);
+    } else {
+      meds[m.id] = m.copyWith(scheduleFrom: old.scheduleFrom);
     }
-    meds[m.id] = m.copyWith(scheduleFrom: from);
-
     // What is still open today follows the new name and amount.
-    final open = _today(m.id, now).where((l) => l.status == DoseStatus.missed);
-    for (final log in open.toList()..sort((a, b) => a.at.compareTo(b.at))) {
-      if (replaced-- > 0) {
-        _remove(log.key);
-      } else {
-        _put(_entry(m, DoseStatus.missed, log.slot, log.slot!));
-      }
+    for (final log in _missedToday(m.id, now)) {
+      _put(_entry(m, DoseStatus.missed, log.slot, log.slot!));
     }
   }
+
+  int _openOn(String medId, DateTime day) =>
+      dosesOn(day).where((d) => d.medId == medId && d.isOpen).length;
 
   Iterable<DoseLog> _today(String medId, DateTime now) =>
       _logsOn(now).where((l) => l.medId == medId && !l.asNeeded);
 
-  /// When the edited schedule [m] starts, and how many of today's unanswered
-  /// doses its remaining times replace.
-  (DateTime, int) _startOf(Medication m, DateTime now) {
-    var from = now;
+  List<DoseLog> _missedToday(String medId, DateTime now) =>
+      _today(medId, now).where((l) => l.status == DoseStatus.missed).toList()
+        ..sort((a, b) => a.slot!.compareTo(b.slot!));
+
+  /// Starts [m]'s schedule now, so that today asks for no more doses than it
+  /// should, and for none fewer than the [open] ones it was still waiting for.
+  void _restart(Medication m, DateTime now, int open) {
     final logged = _today(m.id, now).length;
-    final answered = _today(
-      m.id,
-      now,
-    ).where((l) => l.status != DoseStatus.missed).length;
+    final missed = _missedToday(m.id, now);
+    final answered = logged - missed.length;
     final today = _allSlots(m, now);
-    if (answered > 0 && today.isNotEmpty) {
-      final last = today[min(answered, today.length) - 1];
-      final after = last.add(const Duration(minutes: 1));
+    final unlogged = today
+        .where((s) => !_logs.containsKey(DoseLog.slotKey(m.id, s)))
+        .toList();
+    // Doses answered at a time that is gone now use up the first new times.
+    final moved = _today(m.id, now)
+        .where((l) => l.status != DoseStatus.missed && !today.contains(l.slot))
+        .length;
+    final covered = unlogged.take(moved);
+    final rest = unlogged.skip(moved).toList();
+    var first = rest.indexWhere((s) => !s.isBefore(now));
+    if (first < 0) first = rest.length;
+    final upcoming = rest.length - first;
+    // An open 20:00 dose moved to 09:00 when it is already 10:00 is overdue,
+    // not gone.
+    final expected = min(open, today.length - answered);
+    while (first > 0 && rest.length - first + missed.length < expected) {
+      first--;
+    }
+
+    var from = now;
+    if (covered.isNotEmpty) {
+      final after = covered.last.add(const Duration(minutes: 1));
       if (after.isAfter(from)) from = after;
     }
-    final left = today
-        .where((s) => !s.isBefore(from))
-        .where((s) => !_logs.containsKey(DoseLog.slotKey(m.id, s)))
-        .length;
-    return (from, min(left, max(0, logged + left - today.length)));
+    if (first < rest.length && rest[first].isBefore(from)) from = rest[first];
+    meds[m.id] = m.copyWith(scheduleFrom: from);
+
+    // Doses still to come take the place of the ones that are overdue.
+    final extra = min(upcoming, max(0, logged + upcoming - today.length));
+    missed.take(extra).forEach((l) => _remove(l.key));
   }
 
   void setPaused(String medId, bool paused, DateTime now) {
@@ -310,7 +342,11 @@ class AppData {
 
   /// Records an answer for a scheduled dose, replacing any earlier answer.
   void answer(Dose dose, DoseStatus status, DateTime at) {
-    if (dose.log != null) _putBack(dose.log!);
+    final old = dose.log;
+    // Correcting the time uses nothing more, whatever the amount is by now.
+    final sameUse =
+        old?.status == DoseStatus.taken && status == DoseStatus.taken;
+    if (old != null && !sameUse) _putBack(old);
     _put(
       DoseLog(
         medId: dose.medId,
@@ -320,7 +356,11 @@ class AppData {
         slot: dose.slot,
         status: status,
         at: at,
-        deducted: status == DoseStatus.taken ? _deduct(meds[dose.medId]) : 0,
+        deducted: sameUse
+            ? old!.deducted
+            : status == DoseStatus.taken
+            ? _deduct(meds[dose.medId])
+            : 0,
       ),
     );
   }
@@ -344,6 +384,10 @@ class AppData {
           at: log.slot!,
         ),
       );
+      // It was moved to later today after being answered: ask for it then.
+      if (m != null && !m.paused && log.day == dayOf(now)) {
+        _restart(m, now, _openOn(m.id, now));
+      }
     }
   }
 

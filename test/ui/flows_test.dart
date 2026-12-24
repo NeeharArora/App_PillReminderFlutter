@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pill_reminder/app_data.dart';
 import 'package:pill_reminder/models.dart';
 import 'package:pill_reminder/storage.dart';
+import 'package:pill_reminder/ui/dose_tile.dart';
 
 import 'support.dart';
 
@@ -84,7 +85,7 @@ void main() {
       ]);
       data.answer(doseFor(data, 'biotin', at(8)), DoseStatus.skipped, at(8, 5));
       await app.open(data);
-      await app.tapText('Take all 2');
+      await app.tapText('Mark all 2 as taken');
       expect(find.text('2 of 4 taken'), findsOneWidget);
       expect(find.text('Skipped'), findsOneWidget);
       expect(find.text('Next: Digoxin at 8:00 PM'), findsOneWidget);
@@ -142,7 +143,7 @@ void main() {
           testMed('Ibuprofen', frequency: Frequency.asNeeded, stock: 10),
         ]),
       );
-      final log = app.tester.getCenter(find.text('Log dose'));
+      final log = app.tester.getCenter(find.text('Log a dose'));
       await app.tester.tapAt(log);
       await app.tester.pump(const Duration(milliseconds: 150));
       app.now = app.now.add(const Duration(milliseconds: 150));
@@ -153,7 +154,7 @@ void main() {
       expect(app.med('Ibuprofen').stock, 9);
 
       app.now = at(10, 21);
-      await app.tapText('Log dose');
+      await app.tapText('Log a dose');
       expect(app.store.data.logs, hasLength(2));
 
       await app.tap(find.byTooltip('Remove this dose').last);
@@ -175,6 +176,31 @@ void main() {
       await app.tapText('Add to supply');
       expect(app.med('Aspirin').stock, 63);
       expect(find.text('Refill'), findsNothing);
+    });
+
+    appTest('just after midnight the late dose is on Today', (app) async {
+      await app.open(
+        dataWith([
+          testMed('Aspirin', times: const [8 * 60, 23 * 60 + 30]),
+        ]),
+      );
+      app.now = at(0, 5, 19);
+      await app.store.refresh();
+      await app.tester.pumpAndSettle();
+      expect(find.text('Yesterday, 11:30 PM'), findsOneWidget);
+      expect(find.text('Overdue'), findsOneWidget);
+      await app.tap(takeButton('Aspirin').first);
+      expect(find.text('Taken Mar 19 at 12:05 AM'), findsOneWidget);
+      expect(find.text('0 of 2 taken'), findsOneWidget);
+
+      app.now = at(7, 0, 19);
+      await app.store.refresh();
+      await app.tester.pumpAndSettle();
+      expect(find.text('Yesterday, 11:30 PM'), findsNothing);
+
+      // By morning a tick means it was taken last night, not just now.
+      final late = doseFor(app.store.data, 'aspirin', at(23, 30));
+      expect(oneTapTime(late, app.now), at(23, 30));
     });
 
     appTest('a picked day is dropped when a new day starts', (app) async {
@@ -230,6 +256,14 @@ void main() {
       expect(app.reminders.requests, 1, reason: 'asks once there is a dose');
       expect(app.reminders.plan!.reminders.first.at, at(12));
       expect((await app.saved()).meds, hasLength(1));
+    });
+
+    appTest('a first dose that is tomorrow is announced', (app) async {
+      await app.open(AppData());
+      await app.tapText('Add medication');
+      await app.type(field('Name'), 'Aspirin');
+      await app.tapText('Save');
+      expect(find.text('Next: Aspirin, Tomorrow at 8:00 AM'), findsOneWidget);
     });
 
     appTest('double tapping Save adds one medication', (app) async {
@@ -361,6 +395,29 @@ void main() {
   });
 
   group('Medications', () {
+    appTest('one tablet left is enough for the next dose', (app) async {
+      await app.open(
+        dataWith([
+          testMed('Aspirin', times: const [12 * 60, 20 * 60], stock: 1),
+        ]),
+      );
+      await app.tab('Medications');
+      await app.tapText('Aspirin');
+      expect(find.textContaining('Runs out today'), findsOneWidget);
+      await app.store.takeAsNeeded('aspirin');
+      await app.tester.pumpAndSettle();
+      expect(
+        find.textContaining('Not enough for the next dose'),
+        findsOneWidget,
+      );
+    });
+
+    appTest('a finished course says so', (app) async {
+      await app.open(dataWith([testMed('Aspirin', end: at(0, 0, 17))]));
+      await app.tab('Medications');
+      expect(find.text('Ended Mar 17, 2026'), findsOneWidget);
+    });
+
     appTest('pause takes doses off Today and resume brings them back', (
       app,
     ) async {
@@ -480,10 +537,10 @@ void main() {
         .length;
     expect(nudges(), 2);
     await app.tab('Settings');
-    await app.tap(find.text('2'));
-    await app.tap(find.text('None').last);
+    await app.tap(find.text('2 times'));
+    await app.tap(find.text('Never').last);
     expect(nudges(), 0);
-    expect(find.text('Time between follow-ups'), findsNothing);
+    expect(find.text('Time between repeats'), findsNothing);
     await app.tap(find.byType(Switch));
     expect(app.reminders.plan!.reminders.first.title, isNot(contains('Asp')));
     final saved = (await app.saved()).settings;

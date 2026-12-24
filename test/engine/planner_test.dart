@@ -93,10 +93,10 @@ void main() {
 
   test('one alert covers medications due together', () {
     final data = dataWith([
-      med(end: jan(1), stock: 3),
-      med(id: 'b', name: 'Zinc', end: jan(1)),
+      med(stock: 3),
+      med(id: 'b', name: 'Zinc'),
     ], settings: quiet);
-    final r = planReminders(data, jan(1, 7)).reminders.single;
+    final r = planReminders(data, jan(1, 7)).reminders.first;
     expect(r.title, 'Time for 2 medications');
     expect(r.body, contains('Aspirin (1 tablet), Zinc (1 tablet)'));
     expect(r.body, contains('Refill soon. Aspirin: 3 tablets left.'));

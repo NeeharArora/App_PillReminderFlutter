@@ -103,7 +103,6 @@ class Medication {
   final double refillAt;
 
   bool get tracksStock => stock != null;
-  bool get needsRefill => stock != null && stock! <= refillAt;
   String get title => strength.isEmpty ? name : '$name $strength';
 
   Medication copyWith({bool? paused, DateTime? scheduleFrom, double? stock}) =>

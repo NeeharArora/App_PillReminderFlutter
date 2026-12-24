@@ -73,12 +73,12 @@ ReminderPlan planReminders(AppData data, DateTime now) {
           truncated = true;
           break;
         }
-        first.add(_reminder(doses, slot, start, 0, s));
+        first.add(_reminder(data, doses, slot, start, 0));
       }
       if (start.isAfter(now.add(const Duration(hours: 24)))) continue;
       for (var n = 1; n <= min(s.nudges, 3); n++) {
         final at = start.add(Duration(minutes: n * s.nudgeMinutes));
-        if (at.isAfter(now)) nudges.add(_reminder(doses, slot, at, n, s));
+        if (at.isAfter(now)) nudges.add(_reminder(data, doses, slot, at, n));
       }
     }
   }
@@ -118,17 +118,17 @@ ReminderPlan planReminders(AppData data, DateTime now) {
 }
 
 PlannedReminder _reminder(
+  AppData data,
   List<Dose> doses,
   DateTime slot,
   DateTime at,
   int step,
-  Settings s,
 ) {
   final late = step > 0;
   final one = doses.length == 1;
   final String title;
   String body;
-  if (s.hideNames) {
+  if (data.settings.hideNames) {
     title = late ? 'Still to take' : 'Time for your medication';
     body = one ? '1 medication' : '${doses.length} medications';
   } else {
@@ -146,7 +146,7 @@ PlannedReminder _reminder(
         : doses.map((d) => '${d.name} (${d.quantity})').join(', ');
     final low = [
       for (final d in doses)
-        if (d.med?.needsRefill ?? false)
+        if (d.med != null && data.isLow(d.med!, at))
           '${d.name}: ${d.med!.form.quantity(d.med!.stock!)} left',
     ];
     if (low.isNotEmpty) body += '\nRefill soon. ${low.join(', ')}.';
