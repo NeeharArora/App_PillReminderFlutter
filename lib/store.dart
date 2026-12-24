@@ -5,18 +5,25 @@ import 'package:flutter/foundation.dart';
 import 'app_data.dart';
 import 'backup.dart';
 import 'models.dart';
+import 'photos.dart';
 import 'planner.dart';
 import 'reminders.dart';
 import 'storage.dart';
 
 /// Connects the data to the screens, the disk and the notifications.
 class Store extends ChangeNotifier {
-  Store(this._storage, this._reminders, {DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
+  Store(
+    this._storage,
+    this._reminders, {
+    DateTime Function()? clock,
+    Photos? photos,
+  }) : _clock = clock ?? DateTime.now,
+       photos = photos ?? Photos();
 
   final Storage _storage;
   final Reminders _reminders;
   final DateTime Function() _clock;
+  final Photos photos;
 
   AppData data = AppData();
   bool? remindersAllowed;
@@ -38,8 +45,14 @@ class Store extends ChangeNotifier {
     } catch (e, st) {
       _reportReminderError(e, st);
     }
+    await photos.open();
     await refresh();
+    // Without medications the data may just not be readable yet, and the
+    // photos must survive that.
+    if (data.meds.isNotEmpty) photos.keepOnly(_photoNames());
   }
+
+  Set<String> _photoNames() => {for (final m in data.meds.values) m.photo};
 
   Future<void> _load() async {
     data = await _storage.load();
@@ -78,15 +91,22 @@ class Store extends ChangeNotifier {
     final actions = await _storage.pendingActions();
     actions.values.forEach(data.applyAction);
     data.closePastDays(now);
+    final photosBefore = _photoNames();
     change?.call(data);
+    final photosAfter = _photoNames();
     try {
       await _storage.save(data);
     } catch (_) {
       // Show what is really stored, so trying again doesn't count twice.
       await _load();
+      photos.delete(
+        photosAfter.difference(photosBefore).difference(_photoNames()),
+      );
       notifyListeners();
       rethrow;
     }
+    // Only now: a save that failed must leave the old photo in place.
+    photos.delete(photosBefore.difference(photosAfter));
     await _storage.removeActions(actions.keys);
     notifyListeners();
   }
@@ -123,15 +143,19 @@ class Store extends ChangeNotifier {
   }
 
   /// With [keepStock] the stored count wins over the one in [m], so a dose
-  /// taken meanwhile stays deducted.
+  /// taken meanwhile stays deducted. A [newPhoto] replaces the one in [m].
   Future<void> saveMedication(
     Medication m, {
     required bool scheduleChanged,
     bool keepStock = false,
+    Uint8List? newPhoto,
   }) async {
     await _run(
       (d) => d.saveMedication(
-        keepStock ? m.copyWith(stock: d.meds[m.id]?.stock) : m,
+        m.copyWith(
+          stock: keepStock ? d.meds[m.id]?.stock : null,
+          photo: newPhoto == null ? null : photos.add(newPhoto),
+        ),
         now,
         scheduleChanged: scheduleChanged,
       ),
@@ -151,9 +175,27 @@ class Store extends ChangeNotifier {
   Future<void> deleteAppointment(int id) =>
       _run((d) => d.deleteAppointment(id));
 
+  Backup backup() => Backup(
+    data,
+    now,
+    photos: {
+      for (final name in _photoNames())
+        if (photos.file(name) case final f?) name: f.readAsBytesSync(),
+    },
+  );
+
   /// Replaces everything on this phone.
   Future<void> restore(Backup backup) async {
-    await _run((_) => data = backup.data..resumeFrom(backup.savedAt, now));
+    await _run((_) {
+      final restored = backup.data;
+      for (final m in restored.meds.values.toList()) {
+        final photo = photos.available ? backup.photos[m.photo] : null;
+        restored.meds[m.id] = m.copyWith(
+          photo: photo == null ? '' : photos.add(photo),
+        );
+      }
+      data = restored..resumeFrom(backup.savedAt, now);
+    });
     dataUnreadable = false;
     notifyListeners();
   }
@@ -201,6 +243,8 @@ class Store extends ChangeNotifier {
 
   Future<void> snooze(DateTime slot) => _run((d) => d.snooze(slot, now));
   Future<void> takeAsNeeded(String id) => _run((d) => d.takeAsNeeded(id, now));
+  Future<void> setNote(DoseLog log, String note) =>
+      _run((d) => d.setNote(log, note));
   Future<void> removeAsNeeded(DoseLog log) =>
       _run((d) => d.removeAsNeeded(log));
 }

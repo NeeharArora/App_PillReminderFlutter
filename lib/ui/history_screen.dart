@@ -6,6 +6,7 @@ import '../app_data.dart';
 import '../models.dart';
 import 'common.dart';
 import 'dose_tile.dart';
+import 'note_sheet.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -150,8 +151,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
               ListTile(
                 title: Text(l.name),
                 subtitle: Text(
-                  '${l.quantity} at ${timeText(context, l.at)}, as needed',
+                  '${l.quantity} at ${timeText(context, l.at)}, as needed'
+                  '${l.note.isEmpty ? '' : '\nNote: ${l.note}'}',
                 ),
+                trailing: NoteButton(l),
               ),
           ],
         ),

@@ -5,6 +5,7 @@ import '../models.dart';
 import 'appointments_screen.dart';
 import 'common.dart';
 import 'med_form_screen.dart';
+import 'photo_widgets.dart';
 
 class MedsScreen extends StatelessWidget {
   const MedsScreen({super.key});
@@ -57,7 +58,7 @@ class _MedRow extends StatelessWidget {
     final ended = m.endDate?.isBefore(dayOf(store.now)) ?? false;
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      leading: MedIcon(color: m.color, form: m.form),
+      leading: MedIcon(color: m.color, form: m.form, photo: m.photo),
       title: Text(m.title, style: const TextStyle(fontWeight: FontWeight.w600)),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -121,8 +122,11 @@ class _MedDetailScreenState extends State<MedDetailScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 40),
         children: [
-          Center(
-            child: MedIcon(color: m.color, form: m.form, size: 72),
+          MedPhoto(
+            m,
+            fallback: Center(
+              child: MedIcon(color: m.color, form: m.form, size: 72),
+            ),
           ),
           const SizedBox(height: 12),
           Text(

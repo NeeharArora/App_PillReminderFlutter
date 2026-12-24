@@ -42,7 +42,8 @@ and keeps the pictures with the run for a week.
   The buttons run in a separate isolate, which only adds the answer to a queue.
 - `lib/store.dart` runs changes one at a time: take in the queue, change, save,
   reschedule.
-- `lib/storage.dart` saves everything as one record on the phone.
+- `lib/storage.dart` saves everything as one record on the phone, except the
+  photos: `lib/photos.dart` keeps those as files.
 - `lib/ui/` has the screens.
 
 ## Known limits

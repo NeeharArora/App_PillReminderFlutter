@@ -71,6 +71,7 @@ class Medication {
     this.refillAt = 7,
     this.hoursBetween,
     this.maxPerDay,
+    this.photo = '',
   });
 
   final String id;
@@ -110,33 +111,41 @@ class Medication {
   /// Doses in any 24 hours, so that midnight doesn't start a fresh count.
   final int? maxPerDay;
 
+  /// The name of a file in the photo folder, or empty.
+  final String photo;
+
   bool get tracksStock => stock != null;
   String get title => strength.isEmpty ? name : '$name $strength';
 
-  Medication copyWith({bool? paused, DateTime? scheduleFrom, double? stock}) =>
-      Medication(
-        id: id,
-        name: name,
-        strength: strength,
-        form: form,
-        color: color,
-        instructions: instructions,
-        frequency: frequency,
-        weekdays: weekdays,
-        intervalDays: intervalDays,
-        cycleOn: cycleOn,
-        cycleOff: cycleOff,
-        times: times,
-        amount: amount,
-        startDate: startDate,
-        endDate: endDate,
-        paused: paused ?? this.paused,
-        scheduleFrom: scheduleFrom ?? this.scheduleFrom,
-        stock: stock ?? this.stock,
-        refillAt: refillAt,
-        hoursBetween: hoursBetween,
-        maxPerDay: maxPerDay,
-      );
+  Medication copyWith({
+    bool? paused,
+    DateTime? scheduleFrom,
+    double? stock,
+    String? photo,
+  }) => Medication(
+    id: id,
+    name: name,
+    strength: strength,
+    form: form,
+    color: color,
+    instructions: instructions,
+    frequency: frequency,
+    weekdays: weekdays,
+    intervalDays: intervalDays,
+    cycleOn: cycleOn,
+    cycleOff: cycleOff,
+    times: times,
+    amount: amount,
+    startDate: startDate,
+    endDate: endDate,
+    paused: paused ?? this.paused,
+    scheduleFrom: scheduleFrom ?? this.scheduleFrom,
+    stock: stock ?? this.stock,
+    refillAt: refillAt,
+    hoursBetween: hoursBetween,
+    maxPerDay: maxPerDay,
+    photo: photo ?? this.photo,
+  );
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -160,6 +169,7 @@ class Medication {
     'refillAt': refillAt,
     'hoursBetween': hoursBetween,
     'maxPerDay': maxPerDay,
+    'photo': photo,
   };
 
   factory Medication.fromJson(Map<String, dynamic> j) => Medication(
@@ -184,6 +194,7 @@ class Medication {
     refillAt: (j['refillAt'] as num).toDouble(),
     hoursBetween: j['hoursBetween'] as int?,
     maxPerDay: j['maxPerDay'] as int?,
+    photo: j['photo'] as String? ?? '',
   );
 }
 
@@ -199,6 +210,7 @@ class DoseLog {
     this.slot,
     this.color = 0,
     this.deducted = 0,
+    this.note = '',
   });
 
   final String medId;
@@ -215,6 +227,21 @@ class DoseLog {
 
   /// Units removed from the supply, so undo can put back exactly that many.
   final double deducted;
+
+  /// What the user wrote about it, such as "felt dizzy".
+  final String note;
+
+  DoseLog withNote(String note) => DoseLog(
+    medId: medId,
+    name: name,
+    quantity: quantity,
+    color: color,
+    status: status,
+    at: at,
+    slot: slot,
+    deducted: deducted,
+    note: note,
+  );
 
   bool get asNeeded => slot == null;
   DateTime get day => dayOf(slot ?? at);

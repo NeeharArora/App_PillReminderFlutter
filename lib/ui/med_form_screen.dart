@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models.dart';
 import '../store.dart';
 import 'common.dart';
+import 'photo_widgets.dart';
 
 Future<void> openMedForm(BuildContext context, [Medication? med]) =>
     Navigator.push(
@@ -60,6 +61,10 @@ class _MedFormScreenState extends State<MedFormScreen> {
   late DateTime? _end = _old?.endDate;
   late bool _tracks = _old?.tracksStock ?? false;
   bool _saving = false;
+
+  /// Written to a file only by Save, so closing the form changes nothing.
+  Uint8List? _newPhoto;
+  bool _photoRemoved = false;
 
   /// Set once, so trying again after a failed save can't add it twice.
   String? _id;
@@ -117,6 +122,7 @@ class _MedFormScreenState extends State<MedFormScreen> {
         med,
         scheduleChanged: changed,
         keepStock: _stockUntouched,
+        newPhoto: _newPhoto,
       );
       if (mounted) Navigator.pop(context);
     } catch (_) {
@@ -158,6 +164,7 @@ class _MedFormScreenState extends State<MedFormScreen> {
       refillAt: parseAmount(_refillAt.text) ?? 7,
       hoursBetween: _hours == 0 ? null : _hours,
       maxPerDay: _most == 0 ? null : _most,
+      photo: _photoRemoved ? '' : live?.photo ?? '',
     );
     final changed =
         old == null ||
@@ -177,6 +184,40 @@ class _MedFormScreenState extends State<MedFormScreen> {
                 old.startDate != med.startDate ||
                 old.endDate != med.endDate);
     return (med, changed);
+  }
+
+  Widget _photo(Store store) {
+    final saved = _photoRemoved ? '' : _old?.photo ?? '';
+    final has = _newPhoto != null || store.photos.file(saved) != null;
+    return Section(
+      children: [
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 4,
+          ),
+          leading: has
+              ? MedIcon(
+                  color: _color,
+                  form: _type,
+                  size: 56,
+                  photo: saved,
+                  image: _newPhoto == null ? null : MemoryImage(_newPhoto!),
+                )
+              : const Icon(Icons.add_a_photo_outlined),
+          title: Text(has ? 'Change or remove photo' : 'Add a photo'),
+          subtitle: const Text('Helps you check you have the right one'),
+          onTap: () async {
+            final choice = await choosePhoto(context, hasPhoto: has);
+            if (choice == null || !mounted) return;
+            setState(() {
+              _newPhoto = choice.bytes;
+              _photoRemoved = choice.bytes == null;
+            });
+          },
+        ),
+      ],
+    );
   }
 
   Future<void> _pickTime([int? replacing]) async {
@@ -428,6 +469,8 @@ class _MedFormScreenState extends State<MedFormScreen> {
                 ),
               ),
               const SizedBox(height: 20),
+              if (StoreScope.of(context).photos.available)
+                _photo(StoreScope.of(context)),
               Section(
                 title: 'How often',
                 children: [
