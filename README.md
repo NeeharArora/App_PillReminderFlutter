@@ -3,20 +3,16 @@
 A medication reminder app in Flutter, for iPhone first. It reminds you when a
 dose is due, follows up until you answer, and keeps a history and a count of
 your supply. Alerts have Taken, Snooze and Skip buttons that work without
-opening the app. Everything stays on the phone: no account and no server.
+opening the app. It also warns when an as-needed dose is too soon or too many,
+reminds you of doctor appointments, and can save everything to a backup file and
+restore it. Everything stays on the phone: no account and no server.
 
 ## Run it on an iPhone
 
-You need a Mac with Xcode and Flutter 3.50.4.
-
-1. Run `flutter pub get`.
-2. Open `ios/Runner.xcworkspace` in Xcode.
-3. Select the Runner target, then Signing & Capabilities, and choose your team.
-4. Change the bundle identifier `com.example.pillReminder` to one of your own.
-5. Optional: add the Time Sensitive Notifications capability, so reminders can
-   get through Focus modes. It may need a paid Apple developer account.
-   Without it they arrive as normal notifications.
-6. Run `flutter run --release` with the phone connected.
+With a Mac, a free Apple account is enough, but the install lasts 7 days. Without
+one, GitHub can build the app for TestFlight and the App Store, which takes a
+paid Apple Developer account. [docs/release.md](docs/release.md) has the steps
+for both.
 
 ## Preview in a browser
 
@@ -30,8 +26,11 @@ daylight saving test (on Windows it uses the system time zone).
 
 On a Mac, `integration_test/run_on_simulator.sh` runs the app on an iPhone
 simulator with the real iOS notifications and storage, and saves pictures of
-the screens in `build/shots`. The CI workflow does this only when started by hand,
-and keeps the pictures with the run for a week.
+the screens in `build/shots`.
+
+CI analyzes and tests every push. On `main`, and when started by hand, it also
+builds the archive the App Store gets, without a signature, and runs the
+simulator test. The pictures stay with the run for a week.
 
 ## How it works
 
@@ -43,6 +42,7 @@ and keeps the pictures with the run for a week.
 - `lib/store.dart` runs changes one at a time: take in the queue, change, save,
   reschedule.
 - `lib/storage.dart` saves everything as one record on the phone.
+- `lib/backup.dart` is the format of the backup file.
 - `lib/ui/` has the screens.
 
 ## Known limits
