@@ -37,7 +37,7 @@ run() {
   local log pid built=0
   log=$(mktemp)
   rm -f "$shots/1_empty.png"
-  flutter test --no-pub integration_test -d "$udid" --dart-define=SHOTS="$shots" \
+  flutter test -v --no-pub integration_test -d "$udid" --dart-define=SHOTS="$shots" \
     > >(tee "$log") 2>&1 &
   pid=$!
   while kill -0 $pid 2> /dev/null && [[ ! -e "$shots/1_empty.png" ]]; do
