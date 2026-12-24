@@ -161,7 +161,10 @@ void main() => runZoned(
 );
 
 void _tests() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // iOS can turn this on at any moment after it starts. In the middle of a test
+  // that counts as a semantics handle the test forgot to dispose.
+  binding.platformDispatcher.semanticsEnabledTestValue = true;
 
   setUp(clearPhone);
 
