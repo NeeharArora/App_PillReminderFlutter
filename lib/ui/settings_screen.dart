@@ -35,7 +35,7 @@ class SettingsScreen extends StatelessWidget {
         const PageTitle('Settings'),
         Section(
           title: 'Reminders',
-          footer: 'Follow-ups stop as soon as you mark the dose.',
+          footer: 'Repeats stop as soon as you mark the dose.',
           children: [
             ListTile(
               title: const Text('Notifications'),
@@ -51,15 +51,19 @@ class SettingsScreen extends StatelessWidget {
                   : () => turnOnReminders(store),
             ),
             choice(
-              'Follow-ups',
+              'Repeat reminders',
               s.nudges,
               const [0, 1, 2, 3],
-              (n) => n == 0 ? 'None' : '$n',
+              (n) => n == 0
+                  ? 'Never'
+                  : n == 1
+                  ? 'Once'
+                  : '$n times',
               (v) => store.updateSettings(s.copyWith(nudges: v)),
             ),
             if (s.nudges > 0)
               choice(
-                'Time between follow-ups',
+                'Time between repeats',
                 s.nudgeMinutes,
                 const [5, 10, 15, 30],
                 (n) => '$n min',

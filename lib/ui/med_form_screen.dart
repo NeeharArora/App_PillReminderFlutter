@@ -15,10 +15,6 @@ Future<void> openMedForm(BuildContext context, [Medication? med]) =>
       ),
     );
 
-/// Every digit, unlike [formatNumber]: an edit must not round a 0.125 dose.
-String _exact(double n) =>
-    n.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '');
-
 /// Accepts "0.5" and "0,5".
 double? parseAmount(String s) {
   final v = double.tryParse(s.trim().replaceAll(',', '.'));
@@ -38,12 +34,16 @@ class _MedFormScreenState extends State<MedFormScreen> {
   late final Medication? _old = widget.med;
   late final _name = TextEditingController(text: _old?.name);
   late final _strength = TextEditingController(text: _old?.strength);
-  late final _amount = TextEditingController(text: _exact(_old?.amount ?? 1));
+  late final _amount = TextEditingController(
+    text: formatNumber(_old?.amount ?? 1),
+  );
   late final _instructions = TextEditingController(text: _old?.instructions);
-  late final _stockAtOpen = _old?.stock == null ? '' : _exact(_old!.stock!);
+  late final _stockAtOpen = _old?.stock == null
+      ? ''
+      : formatNumber(_old!.stock!);
   late final _stock = TextEditingController(text: _stockAtOpen);
   late final _refillAt = TextEditingController(
-    text: _exact(_old?.refillAt ?? 7),
+    text: formatNumber(_old?.refillAt ?? 7),
   );
 
   late MedForm _type = _old?.form ?? MedForm.tablet;
@@ -477,6 +477,7 @@ class _MedFormScreenState extends State<MedFormScreen> {
                   children: [
                     for (final t in _times)
                       ListTile(
+                        leading: const Icon(Icons.schedule),
                         title: Text(minutesText(context, t)),
                         onTap: () => _pickTime(t),
                         trailing: _times.length > 1

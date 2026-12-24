@@ -37,9 +37,17 @@ class _TodayScreenState extends State<TodayScreen> {
         .toList();
     final asNeededLogs = data.asNeededOn(day);
     final low = data.meds.values
-        .where((m) => m.needsRefill && !m.paused)
+        .where((m) => data.isLow(m, store.now))
         .toList();
     final future = day.isAfter(today);
+    // Just after midnight a late dose is still being chased, and must not be
+    // mistaken for today's.
+    final lastNight = <DateTime, List<Dose>>{};
+    if (day == today) {
+      for (final d in data.dosesOn(addDays(today, -1))) {
+        if (isRecent(d, store.now)) (lastNight[d.slot] ??= []).add(d);
+      }
+    }
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
@@ -67,18 +75,36 @@ class _TodayScreenState extends State<TodayScreen> {
           const _Welcome()
         else ...[
           _Banners(store: store, low: low),
+          for (final MapEntry(key: slot, value: list) in lastNight.entries)
+            _SlotCard(
+              title: 'Yesterday, ${timeText(context, slot)}',
+              doses: list,
+            ),
           if (doses.isNotEmpty && !future)
             _Progress(doses: doses, now: store.now),
-          if (doses.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 32),
-              child: Text(
-                'No doses scheduled for this day.',
-                textAlign: TextAlign.center,
-              ),
+          if (doses.isEmpty) ...[
+            const SizedBox(height: 32),
+            const Text(
+              'No doses scheduled for this day.',
+              textAlign: TextAlign.center,
             ),
+            // Someone who just added a time that has passed needs to see that
+            // it worked.
+            if (day == today)
+              if (_nextDose(data, today) case final next?)
+                Text(
+                  'Next: ${next.name}, ${dayText(next.slot, store.now)} at '
+                  '${timeText(context, next.slot)}',
+                  textAlign: TextAlign.center,
+                ),
+            const SizedBox(height: 32),
+          ],
           for (final MapEntry(key: slot, value: list) in bySlot.entries)
-            _SlotCard(slot: slot, doses: list, readOnly: future),
+            _SlotCard(
+              title: timeText(context, slot),
+              doses: list,
+              readOnly: future,
+            ),
           if (!future && (asNeededLogs.isNotEmpty || asNeeded.isNotEmpty))
             Section(
               title: 'As needed',
@@ -116,6 +142,14 @@ class _TodayScreenState extends State<TodayScreen> {
   }
 }
 
+Dose? _nextDose(AppData data, DateTime today) {
+  for (var i = 1; i <= 90; i++) {
+    final doses = data.dosesOn(addDays(today, i));
+    if (doses.isNotEmpty) return doses.first;
+  }
+  return null;
+}
+
 class _AsNeededRow extends StatelessWidget {
   const _AsNeededRow(this.m);
   final Medication m;
@@ -151,7 +185,7 @@ class _AsNeededRow extends StatelessWidget {
           store.takeAsNeeded(m.id);
         }
       },
-      child: Text('Log dose', semanticsLabel: 'Log a dose of ${m.title}'),
+      child: Text('Log a dose', semanticsLabel: 'Log a dose of ${m.title}'),
     );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
@@ -322,11 +356,11 @@ class _Progress extends StatelessWidget {
 
 class _SlotCard extends StatelessWidget {
   const _SlotCard({
-    required this.slot,
+    required this.title,
     required this.doses,
-    required this.readOnly,
+    this.readOnly = false,
   });
-  final DateTime slot;
+  final String title;
   final List<Dose> doses;
   final bool readOnly;
 
@@ -335,7 +369,7 @@ class _SlotCard extends StatelessWidget {
     final store = StoreScope.of(context);
     final open = doses.where((d) => d.isOpen).toList();
     return Section(
-      title: timeText(context, slot),
+      title: title,
       children: [
         for (final d in doses)
           readOnly
@@ -353,7 +387,7 @@ class _SlotCard extends StatelessWidget {
               DoseStatus.taken,
               oneTapTime(open.first, store.now),
             ),
-            child: Text('Take all ${open.length}'),
+            child: Text('Mark all ${open.length} as taken'),
           ),
       ],
     );

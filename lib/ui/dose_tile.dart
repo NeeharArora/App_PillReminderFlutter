@@ -5,13 +5,16 @@ import '../app_data.dart';
 import '../models.dart';
 import 'common.dart';
 
+/// On today's list: due today, or late last night.
+bool isRecent(Dose dose, DateTime now) =>
+    dayOf(dose.slot) == dayOf(now) ||
+    !dose.slot.isAfter(now) &&
+        now.difference(dose.slot) < const Duration(hours: 4);
+
 /// The time a one-tap "taken" records, or null for now. Ticking off a dose
 /// from an earlier day means it was taken then, not now.
 DateTime? oneTapTime(Dose dose, DateTime now) =>
-    dayOf(dose.slot) == dayOf(now) ||
-        now.difference(dose.slot) < const Duration(hours: 12)
-    ? null
-    : dose.slot;
+    isRecent(dose, now) ? null : dose.slot;
 
 /// One scheduled dose: tap the circle to take it, the row for more.
 class DoseTile extends StatelessWidget {
@@ -22,7 +25,13 @@ class DoseTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final t = Theme.of(context);
-    final status = dose.status;
+    // Not missed while it can still be taken: the reminders are still coming.
+    final status =
+        dose.status == DoseStatus.missed &&
+            dose.isDue &&
+            isRecent(dose, store.now)
+        ? null
+        : dose.status;
     final taken = status == DoseStatus.taken;
     final late =
         status == null &&
@@ -191,9 +200,7 @@ class _DoseSheet extends StatelessWidget {
                   act(() => store.answer(dose, DoseStatus.taken, at));
                 },
               ),
-              if (dose.isOpen &&
-                  !dose.slot.isAfter(now) &&
-                  dayOf(dose.slot) == dayOf(now))
+              if (dose.isOpen && !dose.slot.isAfter(now) && isRecent(dose, now))
                 ListTile(
                   leading: const Icon(Icons.snooze),
                   title: Text(

@@ -50,32 +50,40 @@ class _MedRow extends StatelessWidget {
   final Medication m;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-    leading: MedIcon(color: m.color, form: m.form),
-    title: Text(m.title, style: const TextStyle(fontWeight: FontWeight.w600)),
-    subtitle: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(scheduleText(context, m)),
-        if (m.tracksStock)
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final ended = m.endDate?.isBefore(dayOf(store.now)) ?? false;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      leading: MedIcon(color: m.color, form: m.form),
+      title: Text(m.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Text(
-            '${m.form.quantity(m.stock!)} left',
-            style: m.needsRefill
-                ? TextStyle(
-                    color: statusColor(context, DoseStatus.missed),
-                    fontWeight: FontWeight.w600,
-                  )
-                : null,
+            ended
+                ? 'Ended ${DateFormat.yMMMd().format(m.endDate!)}'
+                : scheduleText(context, m),
           ),
-      ],
-    ),
-    trailing: const Icon(Icons.chevron_right),
-    onTap: () => Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => MedDetailScreen(m.id)),
-    ),
-  );
+          if (m.tracksStock)
+            Text(
+              '${m.form.quantity(m.stock!)} left',
+              style: store.data.isLow(m, store.now)
+                  ? TextStyle(
+                      color: statusColor(context, DoseStatus.missed),
+                      fontWeight: FontWeight.w600,
+                    )
+                  : null,
+            ),
+        ],
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => MedDetailScreen(m.id)),
+      ),
+    );
+  }
 }
 
 class MedDetailScreen extends StatefulWidget {
@@ -153,8 +161,10 @@ class _MedDetailScreenState extends State<MedDetailScreen> {
                   subtitle: Text(
                     [
                       if (days != null)
-                        days == 0
+                        m.stock! < m.amount
                             ? 'Not enough for the next dose'
+                            : days == 0
+                            ? 'Runs out today'
                             : 'Lasts about $days ${days == 1 ? 'day' : 'days'}',
                       'Refill alert at ${formatNumber(m.refillAt)}',
                     ].join('\n'),

@@ -145,6 +145,53 @@ void main() {
       expect(data.openTimes(jan(1)), [at(8)]);
     });
 
+    test('a dose taken ahead of time does not hide one still to come', () {
+      final times = [at(8), at(20)];
+      final data = dataWith([med(times: times)]);
+      data.answer(data.dose(jan(1, 20)), DoseStatus.taken, jan(1, 7));
+      data.saveMedication(med(times: times, end: jan(9)), jan(1, 7, 5));
+      expect(data.openTimes(jan(1)), [at(8)]);
+    });
+
+    test('an evening dose moved to a time already past is overdue', () {
+      final data = dataWith([
+        med(times: [at(20)]),
+      ]);
+      data.saveMedication(med(times: [at(9)]), jan(1, 10));
+      expect(data.openTimes(jan(1)), [at(9)]);
+
+      final twice = dataWith([
+        med(times: [at(8), at(20)]),
+      ]);
+      twice.answer(twice.dose(jan(1, 8)), DoseStatus.taken, jan(1, 8));
+      twice.saveMedication(med(times: [at(8), at(9)]), jan(1, 10));
+      expect(twice.openTimes(jan(1)), [at(9)]);
+    });
+
+    test('undo after moving the dose to later asks for it then', () {
+      final data = dataWith([med()]);
+      data.answer(data.dose(jan(1, 8)), DoseStatus.taken, jan(1, 8));
+      data.saveMedication(med(times: [at(21)]), jan(1, 9));
+      data.undo(data.dose(jan(1, 8)), jan(1, 9, 5));
+      expect(data.openTimes(jan(1)), [at(21)]);
+    });
+
+    test('undo late in the day keeps every open dose', () {
+      final data = dataWith([med()]);
+      data.answer(data.dose(jan(1, 8)), DoseStatus.taken, jan(1, 8));
+      data.saveMedication(med(times: [at(8), at(20)]), jan(1, 9));
+      data.undo(data.dose(jan(1, 8)), jan(1, 22));
+      expect(data.openTimes(jan(1)), [at(8), at(20)]);
+    });
+
+    test('an overdue dose is not counted as missed before the day ends', () {
+      final data = dataWith([med()]);
+      data.saveMedication(med(times: [at(8), at(20)]), jan(1, 9));
+      expect(data.adherence(jan(1, 9), 7).total, 0);
+      data.closePastDays(jan(2));
+      expect(data.adherence(jan(2), 7).total, 2);
+    });
+
     test('does not touch earlier days', () {
       final data = dataWith([med()]);
       data.answer(data.dose(jan(1, 8)), DoseStatus.taken, jan(1, 8));
@@ -189,6 +236,26 @@ void main() {
       data.undo(data.dose(slot), jan(1, 9));
       expect(stock(), 10);
       expect(data.dose(slot).status, isNull);
+    });
+
+    test('correcting the time taken uses nothing more', () {
+      final data = dataWith([med(stock: 10)]);
+      data.answer(data.dose(jan(1, 8)), DoseStatus.taken, jan(1, 8));
+      data.saveMedication(
+        med(stock: 9, amount: 2),
+        jan(1, 9),
+        scheduleChanged: false,
+      );
+      data.answer(data.dose(jan(1, 8)), DoseStatus.taken, jan(1, 8, 30));
+      expect(data.meds['a']!.stock, 9);
+    });
+
+    test('no refill is needed when the course ends first', () {
+      final data = dataWith([med(stock: 3, end: jan(3))]);
+      bool low() => data.isLow(data.meds['a']!, jan(1, 7));
+      expect(low(), isFalse);
+      data.refill('a', -1);
+      expect(low(), isTrue);
     });
 
     test('undo with too little left puts back only what was used', () {

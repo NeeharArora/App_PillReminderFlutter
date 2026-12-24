@@ -181,7 +181,7 @@ class _Stat extends StatelessWidget {
             Text(
               textScaler: MediaQuery.textScalerOf(context)
                   .clamp(maxScaleFactor: 1.4),
-              a.total == 0 ? '–' : '${(100 * a.taken / a.total).round()}%',
+              a.total == 0 ? '–' : '${100 * a.taken ~/ a.total}%',
               style: t.textTheme.headlineMedium?.copyWith(
                 fontWeight: FontWeight.w700,
               ),
@@ -221,7 +221,7 @@ class _Month extends StatelessWidget {
     // One pass over the log, not one per day.
     final worst = <DateTime, DoseStatus>{};
     for (final l in data.logs.values) {
-      if (l.asNeeded) continue;
+      if (l.asNeeded || !AppData.isFinal(l, today)) continue;
       final d = l.day;
       if (d.year != month.year || d.month != month.month) continue;
       final old = worst[d];
@@ -335,8 +335,11 @@ String buildReport(AppData data, DateTime now) {
   final date = DateFormat.yMMMd();
   final time = DateFormat('MMM d, HH:mm');
   final from = addDays(dayOf(now), -29);
-  final logs = data.logs.values.where((l) => !l.day.isBefore(from)).toList()
-    ..sort((a, b) => (a.slot ?? a.at).compareTo(b.slot ?? b.at));
+  final logs =
+      data.logs.values
+          .where((l) => !l.day.isBefore(from) && AppData.isFinal(l, now))
+          .toList()
+        ..sort((a, b) => (a.slot ?? a.at).compareTo(b.slot ?? b.at));
   final byMed = <String, List<DoseLog>>{};
   for (final l in logs) {
     (byMed[l.medId] ??= []).add(l);
