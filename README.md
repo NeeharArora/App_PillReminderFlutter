@@ -28,6 +28,11 @@ there are no notifications.
 `flutter analyze` and `flutter test`. Set `TZ=America/New_York` to include the
 daylight saving test (on Windows it uses the system time zone).
 
+On a Mac, `integration_test/run_on_simulator.sh` runs the app on an iPhone
+simulator with the real iOS notifications and storage, and saves pictures of
+the screens in `build/shots`. CI does this for `main`, or when started by hand,
+and keeps the pictures with the run for a week.
+
 ## How it works
 
 - `lib/app_data.dart` holds the medications and the dose log, and all rules for
@@ -50,4 +55,6 @@ daylight saving test (on Windows it uses the system time zone).
   open the app once to move them to local time.
 - It does not check for drug interactions or wrong doses, and is not a medical
   device.
-- The iOS build has not been run on a Mac or an iPhone yet.
+- Tested on an iPhone simulator only, not on an iPhone yet. Still to try on
+  one: the permission prompt, the lock screen buttons with the app closed, and
+  whether reminders arrive on time with the app closed or in a Focus mode.
