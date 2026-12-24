@@ -31,4 +31,37 @@ xcrun simctl boot "$udid" || true # it may be running already
 watcher=$!
 trap 'kill $watcher' EXIT
 
-flutter test integration_test -d "$udid" --dart-define=SHOTS="$shots"
+# Now and then a slow Mac never gets as far as running the app once it is built.
+# The first test starts with a picture, so its absence gives that away.
+run() {
+  local log pid built=0
+  log=$(mktemp)
+  rm -f "$shots/1_empty.png"
+  flutter test integration_test -d "$udid" --dart-define=SHOTS="$shots" \
+    > >(tee "$log") 2>&1 &
+  pid=$!
+  while kill -0 $pid 2> /dev/null && [[ ! -e "$shots/1_empty.png" ]]; do
+    sleep 2
+    if ((built == 0)) && grep -q 'Xcode build done' "$log"; then
+      built=$SECONDS
+    elif ((built > 0 && SECONDS - built > 240)); then
+      echo 'The app was built, but its tests did not start. What is running:'
+      ps -axo etime,command | grep -E '[s]imctl|[R]unner.app' | cut -c 1-300 || true
+      pkill -P $pid || true
+      kill $pid || true
+      return 75
+    fi
+  done
+  wait $pid
+}
+
+result=0
+run || result=$?
+if ((result == 75)); then
+  echo 'Restarting the simulator and trying once more.'
+  xcrun simctl shutdown "$udid" || true
+  xcrun simctl bootstatus "$udid" -b | tail -1
+  result=0
+  run || result=$?
+fi
+exit $result
