@@ -26,11 +26,14 @@ taken, so have another ready.
 > • Get up to three repeat reminders if you don't answer
 > • Log as-needed medication, and get a warning if it is sooner or more than the
 > limit you set
-> • See your history
+> • See your history, with a note on any dose
+> • Add a photo of each pill to tell them apart
+> • Log blood pressure, blood sugar, weight, temperature, pulse and symptoms
+> • Make a PDF report or medication card for your doctor
 > • Track your supply and get a refill note when it runs low
 > • Keep doctor appointments, with a reminder before each one
 > • Hide medication names in notifications
-> • Save a backup file and restore it
+> • Save a backup file, photos included, and restore it
 >
 > Your information is stored on your iPhone. There is no account and no
 > advertising, and the app sends nothing to us.
@@ -41,7 +44,7 @@ taken, so have another ready.
 > rely on this app alone for medication you can't afford to miss.
 >
 > Pill Reminder is not a medical device. It does not give medical advice, check
-> doses or check for drug interactions. The limits it warns about are the ones
+> doses, judge your readings or check for drug interactions. The limits it warns about are the ones
 > you enter. Follow the instructions of your doctor or pharmacist, and ask them
 > before you change how you take a medication.
 
@@ -83,7 +86,8 @@ Apps in the Medical or Health & Fitness category
 whether they are a regulated medical device, under App Information > App
 Compliance, if offered in the EU, UK or US.
 
-The app only reminds and records, and has not been cleared or registered as a
+The app only reminds and records. The health log stores and charts readings
+without judging them. It has not been cleared or registered as a
 medical device, so the expected answer is No. This is a legal statement by you.
 If you plan to add dose advice or interaction checks, get professional advice
 first.

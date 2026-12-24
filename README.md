@@ -44,6 +44,7 @@ simulator test. The pictures stay with the run for a week.
 - `lib/storage.dart` saves everything as one record on the phone, except the
   photos: `lib/photos.dart` keeps those as files.
 - `lib/backup.dart` is the format of the backup file.
+- `lib/report.dart` makes the PDF report and medication card for a doctor.
 - `lib/ui/` has the screens.
 
 ## Known limits
