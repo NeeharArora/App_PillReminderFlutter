@@ -33,9 +33,12 @@ find "$app" -name '*.xcprivacy' | sort | while read -r f; do
   echo "  ${f#"$app"/}: $(plutil -extract NSPrivacyAccessedAPITypes json -o - "$f" 2>/dev/null || echo none)"
   [[ $(plutil -extract NSPrivacyTracking raw "$f") == false ]]
 done
-for part in flutter_local_notifications share_plus file_selector_ios shared_preferences_foundation; do
-  check "$part has a privacy manifest" \
-    "$(find "$app" -path "*$part*" -name '*.xcprivacy' | grep -q . && echo yes || echo no)" yes
-done
+# Every plugin that ships one must have it in the app.
+while read -r name path; do
+  find "$path" \( -path '*/ios/*' -o -path '*/darwin/*' \) -name '*.xcprivacy' |
+    grep -q . || continue
+  check "Privacy manifest of $name" \
+    "$(find "$app" -path "*$name*" -name '*.xcprivacy' | grep -q . && echo found || echo missing)" found
+done < <(jq -r '.plugins.ios[] | select(.dev_dependency | not) | "\(.name) \(.path)"' .flutter-plugins-dependencies)
 du -sh "$app"
 exit $failed
