@@ -29,10 +29,10 @@ jobs:
         env:
           TZ: America/New_York # has daylight saving, which the tests check
 
-  # macOS minutes cost ten times as much, so not on every branch. The Intel
+  # macOS minutes cost ten times as much, so only by hand. The Intel
   # runner takes about 40 minutes. The faster macos-26 had no capacity.
   ios:
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26-intel
     timeout-minutes: 75
     steps:
