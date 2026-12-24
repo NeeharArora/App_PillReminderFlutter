@@ -31,21 +31,22 @@ xcrun simctl boot "$udid" || true # it may be running already
 watcher=$!
 trap 'kill $watcher' EXIT
 
-# Now and then a slow Mac never gets as far as running the app once it is built.
-# The first test starts with a picture, so its absence gives that away.
+# GitHub's Macs now and then stall, at the start of the app or halfway. Once the
+# app is built, no step is silent for long, so five quiet minutes give it away.
 run() {
-  local log pid built=0
+  local log pid size last=0 since=$SECONDS
   log=$(mktemp)
-  rm -f "$shots/1_empty.png"
-  flutter test -v --no-pub integration_test -d "$udid" --dart-define=SHOTS="$shots" \
-    > >(tee "$log") 2>&1 &
+  flutter test --no-pub integration_test -d "$udid" \
+    --dart-define=SHOTS="$shots" > >(tee "$log") 2>&1 &
   pid=$!
-  while kill -0 $pid 2> /dev/null && [[ ! -e "$shots/1_empty.png" ]]; do
+  while kill -0 $pid 2> /dev/null; do
     sleep 2
-    if ((built == 0)) && grep -q 'Xcode build done' "$log"; then
-      built=$SECONDS
-    elif ((built > 0 && SECONDS - built > 240)); then
-      echo 'The app was built, but its tests did not start. What is running:'
+    size=$(wc -c < "$log")
+    if ((size != last)) || ! grep -q 'Xcode build done' "$log"; then
+      last=$size
+      since=$SECONDS
+    elif ((SECONDS - since > 300)); then
+      echo 'Nothing has happened for five minutes. What is running:'
       ps -axo etime,command | grep -E '[s]imctl|[R]unner.app' | cut -c 1-300 || true
       pkill -P $pid || true
       kill $pid || true
