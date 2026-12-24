@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'app_data.dart';
 import 'backup.dart';
+import 'health.dart';
 import 'models.dart';
 import 'planner.dart';
 import 'reminders.dart';
@@ -150,6 +151,9 @@ class Store extends ChangeNotifier {
 
   Future<void> deleteAppointment(int id) =>
       _run((d) => d.deleteAppointment(id));
+
+  Future<void> saveReading(HealthReading r) => _run((d) => d.saveReading(r));
+  Future<void> deleteReading(int id) => _run((d) => d.deleteReading(id));
 
   /// Replaces everything on this phone.
   Future<void> restore(Backup backup) async {

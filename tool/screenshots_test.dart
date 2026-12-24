@@ -161,6 +161,30 @@ final scenes =
           await snap('_end');
         },
       ),
+      'health': (
+        seededData,
+        (app, snap) async {
+          await app.tab('History');
+          await app.tapText('Health log');
+          await snap('');
+          await app.tapText('Blood pressure');
+          await snap('_pressure');
+          await app.tapText('Add reading');
+          await snap('_form');
+          await app.type(find.byType(TextField).at(0), '1280');
+          await app.type(find.byType(TextField).at(1), '80');
+          await app.tapText('Save');
+          await snap('_typo');
+          await app.tapText('Cancel');
+          await app.tap(find.byTooltip('Close'));
+          await app.tap(find.byType(BackButton));
+          await app.tapText('Symptoms and mood');
+          await snap('_symptoms');
+          await app.tapText('Add symptom or mood');
+          await app.tapText('Save');
+          await snap('_symptom_form');
+        },
+      ),
       'settings': (
         seededData,
         (app, snap) async {

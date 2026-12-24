@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pill_reminder/app_data.dart';
+import 'package:pill_reminder/health.dart';
 import 'package:pill_reminder/main.dart';
 import 'package:pill_reminder/models.dart';
 import 'package:pill_reminder/planner.dart';
@@ -367,6 +368,39 @@ AppData seededData() {
         at: addDays(today, -20).add(const Duration(hours: 9)),
       ),
     );
+
+  for (final (i, (upper, lower)) in const [
+    (142, 91), (138, 88), (145, 92), (136, 90), (139, 86), (131, 85), //
+    (134, 88), (128, 82), (133, 84), (126, 81), (129, 83), (128, 82),
+  ].indexed) {
+    data.saveReading(
+      HealthReading(
+        id: data.nextReadingId,
+        kind: HealthKind.bloodPressure,
+        at: addDays(today, 3 * i - 33).add(Duration(hours: 9, minutes: i)),
+        value: upper.toDouble(),
+        lower: lower.toDouble(),
+        pulse: i.isEven ? null : 70,
+        unit: HealthUnit.mmHg,
+        note: i == 10 ? 'Before breakfast, sitting down' : '',
+      ),
+    );
+  }
+  for (final (i, (what, rating)) in const [
+    ('Dizzy when getting up', 4),
+    ('Headache', 2),
+    ('Slept well, good mood', 1),
+  ].indexed) {
+    data.saveReading(
+      HealthReading(
+        id: data.nextReadingId,
+        kind: HealthKind.symptom,
+        at: addDays(today, 2 * i - 5).add(const Duration(hours: 20)),
+        value: rating.toDouble(),
+        symptom: what,
+      ),
+    );
+  }
 
   take('metformin', 8, 4);
   take('amlodipine', 8, 4);

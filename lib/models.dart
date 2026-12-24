@@ -2,6 +2,8 @@
 /// set for 08:00 stays at 08:00 when the phone changes time zone.
 library;
 
+import 'health.dart';
+
 enum Frequency { daily, weekdays, interval, cycle, asNeeded }
 
 enum MedForm {
@@ -281,6 +283,7 @@ class Settings {
     this.nudgeMinutes = 15,
     this.snoozeMinutes = 10,
     this.hideNames = false,
+    this.healthUnits = const {},
   });
 
   /// Follow-up alerts after the first one, 0 to 3.
@@ -291,16 +294,21 @@ class Settings {
   /// Keep medication names off the lock screen.
   final bool hideNames;
 
+  /// The unit last used for each kind of reading.
+  final Map<HealthKind, HealthUnit> healthUnits;
+
   Settings copyWith({
     int? nudges,
     int? nudgeMinutes,
     int? snoozeMinutes,
     bool? hideNames,
+    Map<HealthKind, HealthUnit>? healthUnits,
   }) => Settings(
     nudges: nudges ?? this.nudges,
     nudgeMinutes: nudgeMinutes ?? this.nudgeMinutes,
     snoozeMinutes: snoozeMinutes ?? this.snoozeMinutes,
     hideNames: hideNames ?? this.hideNames,
+    healthUnits: healthUnits ?? this.healthUnits,
   );
 
   Map<String, Object?> toJson() => {
@@ -308,6 +316,9 @@ class Settings {
     'nudgeMinutes': nudgeMinutes,
     'snoozeMinutes': snoozeMinutes,
     'hideNames': hideNames,
+    'healthUnits': {
+      for (final e in healthUnits.entries) e.key.name: e.value.name,
+    },
   };
 
   factory Settings.fromJson(Map<String, dynamic> j) => Settings(
@@ -315,5 +326,12 @@ class Settings {
     nudgeMinutes: j['nudgeMinutes'] as int,
     snoozeMinutes: j['snoozeMinutes'] as int,
     hideNames: j['hideNames'] as bool,
+    healthUnits: {
+      for (final MapEntry(:key, :value)
+          in (j['healthUnits'] as Map<String, dynamic>? ?? const {}).entries)
+        HealthKind.values.byName(key): HealthUnit.values.byName(
+          value as String,
+        ),
+    },
   );
 }
