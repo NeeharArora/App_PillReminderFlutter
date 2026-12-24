@@ -35,6 +35,27 @@ const medColorNames = [
   'Grey',
 ];
 
+/// The medication colour, shifted so it stays visible on light and dark.
+Color medColor(BuildContext context, int color) {
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  return Color.lerp(
+    medColors[color % medColors.length],
+    dark ? Colors.white : Colors.black,
+    dark ? .35 : .22,
+  )!;
+}
+
+/// Text large enough that side-by-side layouts have to stack.
+bool largeText(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(10) > 14;
+
+/// Asks for permission, and falls back to the Settings app when iOS no longer
+/// shows its prompt.
+Future<void> turnOnReminders(Store store) async {
+  await store.enableReminders();
+  if (store.remindersAllowed == false) await store.openReminderSettings();
+}
+
 ThemeData buildTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final scheme =
@@ -47,7 +68,7 @@ ThemeData buildTheme(Brightness brightness) {
         surfaceContainerLow: dark ? const Color(0xFF1B1E27) : Colors.white,
         surfaceContainer: dark ? const Color(0xFF1B1E27) : Colors.white,
       );
-  return ThemeData(
+  final theme = ThemeData(
     colorScheme: scheme,
     scaffoldBackgroundColor: scheme.surface,
     appBarTheme: AppBarTheme(
@@ -65,7 +86,8 @@ ThemeData buildTheme(Brightness brightness) {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: scheme.surfaceContainerLow,
-      border: OutlineInputBorder(
+      // Underline, not outline: it keeps the floating label inside the fill.
+      border: UnderlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide.none,
       ),
@@ -80,6 +102,13 @@ ThemeData buildTheme(Brightness brightness) {
       color: scheme.outlineVariant.withValues(alpha: .5),
       space: 1,
       thickness: 1,
+    ),
+  );
+  return theme.copyWith(
+    listTileTheme: ListTileThemeData(
+      leadingAndTrailingTextStyle: theme.textTheme.bodyLarge?.copyWith(
+        color: scheme.onSurfaceVariant,
+      ),
     ),
   );
 }
@@ -105,6 +134,7 @@ String dayText(DateTime day, DateTime now) =>
       0 => 'Today',
       -1 => 'Yesterday',
       1 => 'Tomorrow',
+      _ when day.year != now.year => DateFormat.yMMMEd().format(day),
       _ => DateFormat('EEEE, MMM d').format(day),
     };
 
@@ -130,7 +160,7 @@ class MedIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = medColors[color % medColors.length];
+    final c = medColor(context, color);
     return Container(
       width: size,
       height: size,
@@ -210,6 +240,33 @@ class Section extends StatelessWidget {
   }
 }
 
+/// A label and its value. The value moves below the label at large text sizes.
+class ValueRow extends StatelessWidget {
+  const ValueRow(this.label, this.value, {super.key, this.onTap, this.action});
+  final String label;
+  final String value;
+  final VoidCallback? onTap;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final stacked = largeText(context);
+    return ListTile(
+      title: Text(label),
+      subtitle: stacked ? Text(value) : null,
+      trailing: stacked
+          ? action
+          : action == null
+          ? Text(value)
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [Text(value), action!],
+            ),
+      onTap: onTap,
+    );
+  }
+}
+
 /// Large left-aligned title, as on iOS tab screens.
 class PageTitle extends StatelessWidget {
   const PageTitle(this.text, {super.key, this.trailing});
@@ -226,6 +283,9 @@ class PageTitle extends StatelessWidget {
             header: true,
             child: Text(
               text,
+              // Already large. Any bigger breaks "Medications" in two.
+              textScaler: MediaQuery.textScalerOf(context)
+                  .clamp(maxScaleFactor: 1.4),
               style: Theme.of(context).textTheme.headlineMedium
                   ?.copyWith(fontWeight: FontWeight.w700),
             ),
@@ -261,7 +321,9 @@ Future<DateTime?> pickWheel(
   bool withDate = false,
   DateTime? max,
 }) {
-  var value = initial;
+  // The picker asserts when it starts outside its own range.
+  final start = max != null && initial.isAfter(max) ? max : initial;
+  var value = start;
   return showSheet<DateTime>(
     context,
     (context) => Padding(
@@ -269,7 +331,11 @@ Future<DateTime?> pickWheel(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           SizedBox(
             height: 200,
             child: CupertinoTheme(
@@ -280,7 +346,7 @@ Future<DateTime?> pickWheel(
                 mode: withDate
                     ? CupertinoDatePickerMode.dateAndTime
                     : CupertinoDatePickerMode.time,
-                initialDateTime: initial,
+                initialDateTime: start,
                 maximumDate: max,
                 use24hFormat: MediaQuery.alwaysUse24HourFormatOf(context),
                 onDateTimeChanged: (v) => value = v,

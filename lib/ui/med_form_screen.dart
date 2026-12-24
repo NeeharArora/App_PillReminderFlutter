@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
+import '../store.dart';
 import 'common.dart';
 
 Future<void> openMedForm(BuildContext context, [Medication? med]) =>
@@ -13,6 +14,10 @@ Future<void> openMedForm(BuildContext context, [Medication? med]) =>
         builder: (_) => MedFormScreen(med),
       ),
     );
+
+/// Every digit, unlike [formatNumber]: an edit must not round a 0.125 dose.
+String _exact(double n) =>
+    n.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '');
 
 /// Accepts "0.5" and "0,5".
 double? parseAmount(String s) {
@@ -29,18 +34,16 @@ class MedFormScreen extends StatefulWidget {
 
 class _MedFormScreenState extends State<MedFormScreen> {
   final _form = GlobalKey<FormState>();
+  final _nameKey = GlobalKey();
   late final Medication? _old = widget.med;
   late final _name = TextEditingController(text: _old?.name);
   late final _strength = TextEditingController(text: _old?.strength);
-  late final _amount = TextEditingController(
-    text: formatNumber(_old?.amount ?? 1),
-  );
+  late final _amount = TextEditingController(text: _exact(_old?.amount ?? 1));
   late final _instructions = TextEditingController(text: _old?.instructions);
-  late final _stock = TextEditingController(
-    text: _old?.stock == null ? '' : formatNumber(_old!.stock!),
-  );
+  late final _stockAtOpen = _old?.stock == null ? '' : _exact(_old!.stock!);
+  late final _stock = TextEditingController(text: _stockAtOpen);
   late final _refillAt = TextEditingController(
-    text: formatNumber(_old?.refillAt ?? 7),
+    text: _exact(_old?.refillAt ?? 7),
   );
 
   late MedForm _type = _old?.form ?? MedForm.tablet;
@@ -55,6 +58,9 @@ class _MedFormScreenState extends State<MedFormScreen> {
   late DateTime? _end = _old?.endDate;
   late bool _tracks = _old?.tracksStock ?? false;
   bool _saving = false;
+
+  /// Set once, so trying again after a failed save can't add it twice.
+  String? _id;
 
   @override
   void initState() {
@@ -85,13 +91,43 @@ class _MedFormScreenState extends State<MedFormScreen> {
   }
 
   Future<void> _save() async {
-    if (_saving || !_form.currentState!.validate()) return;
+    if (_saving) return;
+    final invalid = _form.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      // The field with the error is often scrolled out of view.
+      final first = _name.text.trim().isEmpty
+          ? _nameKey.currentContext!
+          : invalid.first.context;
+      await Scrollable.ensureVisible(
+        first,
+        alignment: .1,
+        duration: const Duration(milliseconds: 250),
+      );
+      return;
+    }
     setState(() => _saving = true);
     final store = StoreScope.of(context);
+    try {
+      // Takes in doses answered from a notification while the form was open.
+      await store.tick();
+      final (med, changed) = _result(store);
+      await store.saveMedication(med, scheduleChanged: changed);
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save. Please try again.')),
+      );
+    }
+  }
+
+  (Medication, bool scheduleChanged) _result(Store store) {
     final now = store.now;
     final old = _old;
+    final live = store.data.meds[old?.id];
     final med = Medication(
-      id: old?.id ?? '${now.microsecondsSinceEpoch}',
+      id: old?.id ?? (_id ??= '${now.microsecondsSinceEpoch}'),
       name: _name.text.trim(),
       strength: _strength.text.trim(),
       form: _type,
@@ -106,31 +142,34 @@ class _MedFormScreenState extends State<MedFormScreen> {
       amount: parseAmount(_amount.text)!,
       startDate: _start!,
       endDate: _frequency == Frequency.asNeeded ? null : _end,
-      paused: old != null && (store.data.meds[old.id]?.paused ?? old.paused),
+      paused: live?.paused ?? old?.paused ?? false,
       scheduleFrom: now,
-      stock: _tracks ? parseAmount(_stock.text) : null,
+      stock: !_tracks
+          ? null
+          // Left alone, the count keeps any doses taken since the form opened.
+          : live?.stock != null && _stock.text == _stockAtOpen
+          ? live!.stock
+          : parseAmount(_stock.text),
       refillAt: parseAmount(_refillAt.text) ?? 7,
     );
     final changed =
         old == null ||
         old.frequency != med.frequency ||
-        !setEquals(old.weekdays, med.weekdays) ||
-        old.intervalDays != med.intervalDays ||
-        old.cycleOn != med.cycleOn ||
-        old.cycleOff != med.cycleOff ||
-        !listEquals(old.times, med.times) ||
-        old.startDate != med.startDate ||
-        old.endDate != med.endDate;
-    try {
-      await store.saveMedication(med, scheduleChanged: changed);
-      if (mounted) Navigator.pop(context);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not save. Please try again.')),
-      );
-    }
+        // Only what this frequency uses: a change marks today's open doses as
+        // missed, so it must be a real one.
+        switch (med.frequency) {
+          Frequency.asNeeded => false,
+          Frequency.daily => false,
+          Frequency.weekdays => !setEquals(old.weekdays, med.weekdays),
+          Frequency.interval => old.intervalDays != med.intervalDays,
+          Frequency.cycle =>
+            old.cycleOn != med.cycleOn || old.cycleOff != med.cycleOff,
+        } ||
+        med.frequency != Frequency.asNeeded &&
+            (!listEquals(old.times, med.times) ||
+                old.startDate != med.startDate ||
+                old.endDate != med.endDate);
+    return (med, changed);
   }
 
   Future<void> _pickTime([int? replacing]) async {
@@ -140,7 +179,7 @@ class _MedFormScreenState extends State<MedFormScreen> {
       title: 'Reminder time',
       initial: DateTime(2024, 1, 1, base ~/ 60, base % 60),
     );
-    if (t == null) return;
+    if (t == null || !mounted) return;
     setState(() {
       _times = {
         ..._times.where((x) => x != replacing),
@@ -149,13 +188,38 @@ class _MedFormScreenState extends State<MedFormScreen> {
     });
   }
 
-  Future<DateTime?> _pickDate(DateTime initial, DateTime first) =>
-      showDatePicker(
-        context: context,
-        initialDate: initial,
-        firstDate: first.isAfter(initial) ? initial : first,
-        lastDate: DateTime(initial.year + 5),
-      );
+  Future<DateTime?> _pickDate(DateTime initial, DateTime first) {
+    final today = dayOf(StoreScope.of(context).now);
+    final last = initial.isAfter(today) ? initial : today;
+    return showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: first.isAfter(initial) ? initial : first,
+      lastDate: DateTime(last.year + 5, 12, 31),
+    );
+  }
+
+  Future<void> _pickStart() async {
+    // The past is allowed: a cycle may be halfway through its current pack.
+    final d = await _pickDate(
+      _start!,
+      addDays(dayOf(StoreScope.of(context).now), -365),
+    );
+    if (d == null || !mounted) return;
+    setState(() {
+      _start = d;
+      if (_end != null && _end!.isBefore(d)) _end = d;
+    });
+  }
+
+  Future<void> _pickEnd() async {
+    final today = dayOf(StoreScope.of(context).now);
+    final d = await _pickDate(
+      _end ?? (_start!.isAfter(today) ? _start! : today),
+      _start!,
+    );
+    if (d != null && mounted) setState(() => _end = d);
+  }
 
   Widget _field(
     TextEditingController c,
@@ -164,9 +228,15 @@ class _MedFormScreenState extends State<MedFormScreen> {
     String? suffix,
     bool number = false,
     bool positive = false,
+    bool autocorrect = true,
+    Key? key,
     FormFieldValidator<String>? validator,
   }) => TextFormField(
+    key: key,
     controller: c,
+    autocorrect: autocorrect,
+    // The iOS number keyboard has no key that closes it.
+    onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
     textCapitalization: number
         ? TextCapitalization.none
         : TextCapitalization.sentences,
@@ -174,7 +244,10 @@ class _MedFormScreenState extends State<MedFormScreen> {
         ? const TextInputType.numberWithOptions(decimal: true)
         : null,
     decoration: InputDecoration(
-      labelText: label,
+      label: Text(
+        label,
+        textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.5),
+      ),
       hintText: hint,
       suffixText: suffix,
     ),
@@ -184,7 +257,7 @@ class _MedFormScreenState extends State<MedFormScreen> {
             ? (v) {
                 final n = parseAmount(v ?? '');
                 return n == null || positive && n == 0
-                    ? 'Enter a number'
+                    ? 'Enter a number${positive ? ' above 0' : ''}'
                     : null;
               }
             : null),
@@ -206,7 +279,10 @@ class _MedFormScreenState extends State<MedFormScreen> {
           icon: const Icon(Icons.remove),
           onPressed: value > min ? () => setState(() => set(value - 1)) : null,
         ),
-        Text('$value', style: const TextStyle(fontWeight: FontWeight.w700)),
+        Text(
+          '$value ${value == 1 ? 'day' : 'days'}',
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
         IconButton(
           tooltip: 'More days',
           icon: const Icon(Icons.add),
@@ -215,6 +291,49 @@ class _MedFormScreenState extends State<MedFormScreen> {
       ],
     ),
   );
+
+  Widget _weekday(int d) {
+    final c = Theme.of(context).colorScheme;
+    final on = _weekdays.contains(d);
+    // At least one day stays selected.
+    void toggle() => setState(() {
+      if (!on) {
+        _weekdays.add(d);
+      } else if (_weekdays.length > 1) {
+        _weekdays.remove(d);
+      }
+    });
+    final date = DateTime(2024, 1, d);
+    return Semantics(
+      button: true,
+      selected: on,
+      label: DateFormat.EEEE().format(date),
+      excludeSemantics: true,
+      onTap: toggle,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: toggle,
+        child: Container(
+          height: 44,
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: on ? c.primary : c.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            DateFormat.E().format(date),
+            textScaler: MediaQuery.textScalerOf(context)
+                .clamp(maxScaleFactor: 1.15),
+            style: TextStyle(
+              color: on ? c.onPrimary : c.onSurface,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -229,11 +348,17 @@ class _MedFormScreenState extends State<MedFormScreen> {
         ),
         title: Text(_old == null ? 'Add medication' : 'Edit medication'),
       ),
-      bottomNavigationBar: SafeArea(
-        minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: FilledButton(
-          onPressed: _saving ? null : _save,
-          child: const Text('Save'),
+      bottomNavigationBar: Padding(
+        // Keeps Save above the keyboard.
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SafeArea(
+          minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton(
+            onPressed: _saving ? null : _save,
+            child: const Text('Save'),
+          ),
         ),
       ),
       body: Form(
@@ -248,11 +373,18 @@ class _MedFormScreenState extends State<MedFormScreen> {
               _field(
                 _name,
                 'Name',
+                key: _nameKey,
+                autocorrect: false,
                 validator: (v) =>
                     (v ?? '').trim().isEmpty ? 'Enter a name' : null,
               ),
               gap,
-              _field(_strength, 'Strength (optional)', hint: '500 mg'),
+              _field(
+                _strength,
+                'Strength (optional)',
+                hint: '500 mg',
+                autocorrect: false,
+              ),
               gap,
               Wrap(
                 spacing: 8,
@@ -266,21 +398,26 @@ class _MedFormScreenState extends State<MedFormScreen> {
                 ],
               ),
               gap,
-              Wrap(
-                children: [
-                  for (final (i, c) in medColors.indexed)
-                    IconButton(
-                      tooltip: medColorNames[i],
-                      isSelected: _color == i,
-                      onPressed: () => setState(() => _color = i),
-                      icon: Icon(Icons.circle, color: c, size: 30),
-                      selectedIcon: Icon(
-                        Icons.check_circle,
-                        color: c,
-                        size: 30,
+              LayoutBuilder(
+                builder: (context, box) => Wrap(
+                  children: [
+                    for (var i = 0; i < medColors.length; i++)
+                      SizedBox(
+                        // One row, or two of four where that gets too tight.
+                        width: box.maxWidth / (box.maxWidth < 8 * 44 ? 4 : 8),
+                        child: IconButton(
+                          tooltip: medColorNames[i],
+                          isSelected: _color == i,
+                          onPressed: () => setState(() => _color = i),
+                          icon: Icon(
+                            _color == i ? Icons.check_circle : Icons.circle,
+                            color: medColor(context, i),
+                            size: 30,
+                          ),
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 20),
               Section(
@@ -300,6 +437,8 @@ class _MedFormScreenState extends State<MedFormScreen> {
                         ])
                           RadioListTile<Frequency>.adaptive(
                             value: f,
+                            useCupertinoCheckmarkStyle: true,
+                            controlAffinity: ListTileControlAffinity.trailing,
                             title: Text(label),
                           ),
                       ],
@@ -307,32 +446,17 @@ class _MedFormScreenState extends State<MedFormScreen> {
                   ),
                   if (_frequency == Frequency.weekdays)
                     Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Wrap(
-                        spacing: 6,
+                      padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
+                      child: Row(
                         children: [
                           for (var d = 1; d <= 7; d++)
-                            FilterChip(
-                              showCheckmark: false,
-                              label: Text(
-                                DateFormat.E().format(DateTime(2024, 1, d)),
-                              ),
-                              selected: _weekdays.contains(d),
-                              // At least one day stays selected.
-                              onSelected: (on) => setState(() {
-                                if (on) {
-                                  _weekdays.add(d);
-                                } else if (_weekdays.length > 1) {
-                                  _weekdays.remove(d);
-                                }
-                              }),
-                            ),
+                            Expanded(child: _weekday(d)),
                         ],
                       ),
                     ),
                   if (_frequency == Frequency.interval)
                     _stepper(
-                      'Days between doses',
+                      'Repeat every',
                       _interval,
                       2,
                       90,
@@ -373,40 +497,24 @@ class _MedFormScreenState extends State<MedFormScreen> {
                 Section(
                   title: 'Dates',
                   children: [
-                    ListTile(
-                      title: const Text('First day'),
-                      trailing: Text(DateFormat.yMMMd().format(_start!)),
-                      onTap: () async {
-                        final d = await _pickDate(
-                          _start!,
-                          dayOf(StoreScope.of(context).now),
-                        );
-                        if (d == null) return;
-                        setState(() {
-                          _start = d;
-                          if (_end != null && _end!.isBefore(d)) _end = d;
-                        });
-                      },
+                    ValueRow(
+                      'First day',
+                      DateFormat.yMMMd().format(_start!),
+                      onTap: _pickStart,
                     ),
-                    ListTile(
-                      title: const Text('Last day'),
-                      trailing: _end == null
-                          ? const Text('No end date')
-                          : Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(DateFormat.yMMMd().format(_end!)),
-                                IconButton(
-                                  tooltip: 'Remove last day',
-                                  icon: const Icon(Icons.close),
-                                  onPressed: () => setState(() => _end = null),
-                                ),
-                              ],
+                    ValueRow(
+                      'Last day',
+                      _end == null
+                          ? 'No end date'
+                          : DateFormat.yMMMd().format(_end!),
+                      onTap: _pickEnd,
+                      action: _end == null
+                          ? null
+                          : IconButton(
+                              tooltip: 'Remove last day',
+                              icon: const Icon(Icons.close),
+                              onPressed: () => setState(() => _end = null),
                             ),
-                      onTap: () async {
-                        final d = await _pickDate(_end ?? _start!, _start!);
-                        if (d != null) setState(() => _end = d);
-                      },
                     ),
                   ],
                 ),
@@ -438,14 +546,14 @@ class _MedFormScreenState extends State<MedFormScreen> {
               if (_tracks) ...[
                 _field(
                   _stock,
-                  'Amount you have now',
+                  'Amount left now',
                   suffix: _type.units,
                   number: true,
                 ),
                 gap,
                 _field(
                   _refillAt,
-                  'Alert me when this many are left',
+                  'Refill alert at',
                   suffix: _type.units,
                   number: true,
                 ),

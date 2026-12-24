@@ -27,8 +27,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final doses = store.data.dosesOn(day);
     final extra = store.data.asNeededOn(day);
     final isThisMonth = month.year == now.year && month.month == now.month;
-    void move(int by) =>
-        setState(() => _month = DateTime(month.year, month.month + by));
+    void move(int by) => setState(() {
+      final next = DateTime(month.year, month.month + by);
+      // Null keeps following the current month when a new one starts.
+      _month = next == DateTime(now.year, now.month) ? null : next;
+    });
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
@@ -94,7 +97,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   today: today,
                   selected: day,
                   data: store.data,
-                  onSelect: (d) => setState(() => _day = d),
+                  onSelect: (d) => setState(() => _day = d == today ? null : d),
                 ),
                 const SizedBox(height: 12),
                 Wrap(
@@ -176,6 +179,8 @@ class _Stat extends StatelessWidget {
           children: [
             Text('Last $days days', style: t.textTheme.bodyMedium),
             Text(
+              textScaler: MediaQuery.textScalerOf(context)
+                  .clamp(maxScaleFactor: 1.4),
               a.total == 0 ? '–' : '${(100 * a.taken / a.total).round()}%',
               style: t.textTheme.headlineMedium?.copyWith(
                 fontWeight: FontWeight.w700,
@@ -223,6 +228,12 @@ class _Month extends StatelessWidget {
       if (old == null || l.status.index > old.index) worst[d] = l.status;
     }
 
+    // Today is not "all taken" while doses are still open.
+    if (worst[today] == DoseStatus.taken &&
+        data.dosesOn(today).any((d) => d.isOpen)) {
+      worst.remove(today);
+    }
+
     Widget cell(DateTime day) {
       final status = worst[day];
       final future = day.isAfter(today);
@@ -231,7 +242,7 @@ class _Month extends StatelessWidget {
         button: !future,
         selected: on,
         label:
-            '${DateFormat.MMMMd().format(day)}'
+            '${day == today ? 'Today, ' : ''}${DateFormat.MMMMd().format(day)}'
             '${status == null ? '' : ', ${switch (status) {
                     DoseStatus.taken => 'all taken',
                     DoseStatus.skipped => 'some skipped',

@@ -16,15 +16,17 @@ class TodayScreen extends StatefulWidget {
 }
 
 class _TodayScreenState extends State<TodayScreen> {
-  /// Null follows today, including past midnight.
+  /// Null follows today. A picked day is dropped at midnight, so the app never
+  /// reopens in the morning on yesterday's list.
   DateTime? _picked;
+  DateTime? _pickedOn;
 
   @override
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final data = store.data;
     final today = dayOf(store.now);
-    final day = _picked ?? today;
+    final day = _pickedOn == today ? _picked ?? today : today;
     final doses = data.dosesOn(day);
     final bySlot = <DateTime, List<Dose>>{};
     for (final d in doses) {
@@ -34,7 +36,9 @@ class _TodayScreenState extends State<TodayScreen> {
         .where((m) => m.frequency == Frequency.asNeeded && !m.paused)
         .toList();
     final asNeededLogs = data.asNeededOn(day);
-    final low = data.meds.values.where((m) => m.needsRefill).toList();
+    final low = data.meds.values
+        .where((m) => m.needsRefill && !m.paused)
+        .toList();
     final future = day.isAfter(today);
 
     return ListView(
@@ -44,14 +48,18 @@ class _TodayScreenState extends State<TodayScreen> {
         _WeekStrip(
           today: today,
           selected: day,
-          onSelect: (d) => setState(() => _picked = d == today ? null : d),
+          onSelect: (d) => setState(() {
+            _picked = d;
+            _pickedOn = today;
+          }),
         ),
         const SizedBox(height: 20),
-        if (data.meds.isEmpty && doses.isEmpty)
+        if (data.meds.isEmpty && doses.isEmpty && asNeededLogs.isEmpty)
           const _Welcome()
         else ...[
           _Banners(store: store, low: low),
-          if (doses.isNotEmpty) _Progress(doses: doses, now: store.now),
+          if (doses.isNotEmpty && !future)
+            _Progress(doses: doses, now: store.now),
           if (doses.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 32),
@@ -67,19 +75,7 @@ class _TodayScreenState extends State<TodayScreen> {
               title: 'As needed',
               children: [
                 if (day == today)
-                  for (final m in asNeeded)
-                    ListTile(
-                      leading: MedIcon(color: m.color, form: m.form),
-                      title: Text(m.title),
-                      subtitle: Text(
-                        _lastTaken(context, store, m) ??
-                            m.form.quantity(m.amount),
-                      ),
-                      trailing: OutlinedButton(
-                        onPressed: () => store.takeAsNeeded(m.id),
-                        child: const Text('Log dose'),
-                      ),
-                    ),
+                  for (final m in asNeeded) _AsNeededRow(m),
                 for (final log in asNeededLogs)
                   ListTile(
                     title: Text(log.name),
@@ -89,7 +85,16 @@ class _TodayScreenState extends State<TodayScreen> {
                     trailing: IconButton(
                       tooltip: 'Remove this dose',
                       icon: const Icon(Icons.close),
-                      onPressed: () => store.removeAsNeeded(log),
+                      onPressed: () async {
+                        final yes = await confirm(
+                          context,
+                          title: 'Remove this dose?',
+                          message:
+                              '${log.name} at ${timeText(context, log.at)}',
+                          action: 'Remove',
+                        );
+                        if (yes) await store.removeAsNeeded(log);
+                      },
                     ),
                   ),
                 if (day != today && asNeededLogs.isEmpty)
@@ -100,15 +105,82 @@ class _TodayScreenState extends State<TodayScreen> {
       ],
     );
   }
+}
 
-  String? _lastTaken(BuildContext context, Store store, Medication m) {
+class _AsNeededRow extends StatelessWidget {
+  const _AsNeededRow(this.m);
+  final Medication m;
+
+  DoseLog? _last(Store store) {
     DoseLog? last;
     for (final l in store.data.logs.values) {
-      if (l.medId == m.id && (last == null || l.at.isAfter(last.at))) last = l;
+      if (l.medId == m.id &&
+          l.status == DoseStatus.taken &&
+          (last == null || l.at.isAfter(last.at))) {
+        last = l;
+      }
     }
-    if (last == null) return null;
-    return 'Last taken ${dayText(last.at, store.now).toLowerCase()} at '
-        '${timeText(context, last.at)}';
+    return last;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final t = Theme.of(context);
+    final last = _last(store);
+    final stacked = largeText(context);
+    final day = last == null ? '' : dayText(last.at, store.now);
+    final style = t.textTheme.bodyMedium?.copyWith(
+      color: t.colorScheme.onSurfaceVariant,
+    );
+    final button = OutlinedButton(
+      onPressed: () {
+        // A double tap must not log two doses.
+        final before = _last(store)?.at;
+        if (before == null ||
+            store.now.difference(before) >= const Duration(seconds: 2)) {
+          store.takeAsNeeded(m.id);
+        }
+      },
+      child: Text('Log dose', semanticsLabel: 'Log a dose of ${m.title}'),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      child: Row(
+        children: [
+          MedIcon(color: m.color, form: m.form),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  m.title,
+                  style: t.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  [
+                    m.form.quantity(m.amount),
+                    if (m.instructions.isNotEmpty) m.instructions,
+                  ].join(' · '),
+                  style: style,
+                ),
+                if (last != null)
+                  Text(
+                    'Last: ${const {'Today', 'Yesterday'}.contains(day) ? day.toLowerCase() : day}, '
+                    '${timeText(context, last.at)}',
+                    style: style,
+                  ),
+                if (stacked) button,
+              ],
+            ),
+          ),
+          if (!stacked) ...[const SizedBox(width: 12), button],
+        ],
+      ),
+    );
   }
 }
 
@@ -138,7 +210,9 @@ class _WeekStrip extends StatelessWidget {
                   return Semantics(
                     button: true,
                     selected: on,
-                    label: DateFormat('EEEE, MMMM d').format(day),
+                    label:
+                        '${day == today ? 'Today, ' : ''}'
+                        '${DateFormat('EEEE, MMMM d').format(day)}',
                     excludeSemantics: true,
                     onTap: () => onSelect(day),
                     child: InkWell(
@@ -198,23 +272,27 @@ class _Progress extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final taken = doses.where((d) => d.status == DoseStatus.taken).length;
-    final next = doses
-        .where((d) => d.status == null && d.slot.isAfter(now))
-        .firstOrNull;
+    final upcoming = doses.where(
+      (d) => d.status == null && d.slot.isAfter(now),
+    );
+    final next = upcoming.where((d) => d.slot == upcoming.first.slot).toList();
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '$taken of ${doses.length} taken',
+            taken == doses.length
+                ? 'All $taken taken'
+                : '$taken of ${doses.length} taken',
             style: t.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w600,
             ),
           ),
-          if (next != null && dayOf(next.slot) == dayOf(now))
+          if (next.isNotEmpty)
             Text(
-              'Next: ${next.name} at ${timeText(context, next.slot)}',
+              'Next: ${next.length == 1 ? next.first.name : '${next.length} medications'}'
+              ' at ${timeText(context, next.first.slot)}',
               style: t.textTheme.bodyMedium?.copyWith(
                 color: t.colorScheme.onSurfaceVariant,
               ),
@@ -261,7 +339,11 @@ class _SlotCard extends StatelessWidget {
         if (!readOnly && open.length > 1)
           TextButton(
             style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-            onPressed: () => store.answerAll(open, DoseStatus.taken),
+            onPressed: () => store.answerAll(
+              open,
+              DoseStatus.taken,
+              oneTapTime(open.first, store.now),
+            ),
             child: Text('Take all ${open.length}'),
           ),
       ],
@@ -289,12 +371,7 @@ class _Banners extends StatelessWidget {
           icon: Icons.notifications_off_outlined,
           text: 'Notifications are off, so you won\'t be reminded.',
           action: 'Turn on',
-          onTap: () async {
-            await store.enableReminders();
-            if (store.remindersAllowed == false) {
-              await store.openReminderSettings();
-            }
-          },
+          onTap: () => turnOnReminders(store),
         ),
       for (final m in low)
         _Banner(

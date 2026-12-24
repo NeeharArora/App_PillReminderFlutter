@@ -41,12 +41,14 @@ class SettingsScreen extends StatelessWidget {
               title: const Text('Notifications'),
               subtitle: Text(switch (store.remindersAllowed) {
                 true => 'On',
-                false => 'Off. Tap to turn on in Settings.',
+                false => 'Off. Tap to turn on.',
                 null => 'Not available in this preview',
               }),
               onTap: store.remindersAllowed == null
                   ? null
-                  : store.openReminderSettings,
+                  : store.remindersAllowed!
+                  ? store.openReminderSettings
+                  : () => turnOnReminders(store),
             ),
             choice(
               'Follow-ups',
@@ -85,11 +87,14 @@ class SettingsScreen extends StatelessWidget {
             ),
           ],
         ),
-        Text(
-          'Pill Reminder helps you keep track. It does not give medical '
-          'advice or check for drug interactions. Follow your doctor\'s or '
-          'pharmacist\'s instructions.',
-          style: Theme.of(context).textTheme.bodySmall,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(
+            'Pill Reminder helps you keep track. It does not give medical '
+            'advice or check for drug interactions. Follow your doctor\'s or '
+            'pharmacist\'s instructions.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
       ],
     );

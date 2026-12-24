@@ -1,0 +1,145 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pill_reminder/app_data.dart';
+
+import 'support.dart';
+
+/// Visits every screen and sheet, calling [check] on each. An overflow fails
+/// the test by itself.
+Future<void> tour(TestApp app, Future<void> Function(String) check) async {
+  final tester = app.tester;
+  Future<void> scrollThrough(String name, Finder scroll) async {
+    await check(name);
+    for (var i = 0; i < 12; i++) {
+      final position = tester
+          .state<ScrollableState>(
+            find
+                .descendant(of: scroll, matching: find.byType(Scrollable))
+                .first,
+          )
+          .position;
+      if (position.pixels >= position.maxScrollExtent) break;
+      await tester.drag(scroll, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      await check('$name, scrolled ${i + 1}');
+    }
+  }
+
+  final list = find.byType(ListView).hitTestable();
+  Future<void> dismiss() async {
+    Navigator.of(tester.element(find.byType(BottomSheet).last)).pop();
+    await tester.pumpAndSettle();
+  }
+
+  await app.tapText('Vitamin D3 1000 IU');
+  await check('dose sheet');
+  await app.tapText('Taken at another time');
+  await check('time wheel');
+  await dismiss();
+  await dismiss();
+  await scrollThrough('today', list);
+
+  await app.tab('Medications');
+  await scrollThrough('medications', list);
+  await tester.drag(list, const Offset(0, 5000));
+  await tester.pumpAndSettle();
+  await app.tapText('Metformin 500 mg');
+  await app.tapText('Refill');
+  app.keyboard(true);
+  await tester.pumpAndSettle();
+  await check('refill sheet');
+  await dismiss();
+  app.keyboard(false);
+  await tester.pumpAndSettle();
+  await scrollThrough('detail', list);
+
+  await app.tapText('Edit');
+  final form = find.byType(SingleChildScrollView);
+  for (final frequency in const [
+    'Certain days of the week',
+    'Every few days',
+    'Only when needed',
+    'Days on, then days off',
+  ]) {
+    await app.tapText(frequency);
+    await check('form: $frequency');
+  }
+  await tester.drag(form, const Offset(0, 5000));
+  await tester.pumpAndSettle();
+  await app.type(find.byType(TextFormField).first, '');
+  await app.tapText('Save');
+  await scrollThrough('form', form);
+  await app.tap(find.byTooltip('Close'));
+  await app.tap(find.byType(BackButton));
+
+  await app.tab('History');
+  await scrollThrough('history', list);
+  await app.tab('Settings');
+  await scrollThrough('settings', list);
+}
+
+void main() {
+  setUpAll(loadFonts);
+
+  for (final phone in phones) {
+    for (final scale in const [1.0, 2.0]) {
+      appTest('nothing overflows on ${phone.name} at text x$scale', (
+        app,
+      ) async {
+        app.reminders.allowed = false;
+        await app.open(seededData(), phone: phone, textScale: scale);
+        await tour(app, (where) async {
+          expect(app.tester.takeException(), isNull, reason: where);
+        });
+      });
+    }
+  }
+
+  appTest('the first screen fits at the largest text size', (app) async {
+    await app.open(AppData(), phone: phones.first, textScale: 3);
+    await app.tapText('Add medication');
+    expect(find.text('Save').hitTestable(), findsOneWidget);
+  });
+
+  for (final brightness in Brightness.values) {
+    appTest('contrast, tap targets and labels in ${brightness.name} mode', (
+      app,
+    ) async {
+      final semantics = app.tester.ensureSemantics();
+      app.reminders.allowed = false;
+      await app.open(seededData(), phone: phones.first, brightness: brightness);
+      await tour(app, (where) async {
+        for (final guideline in [
+          // It compares the two commonest pixel colours, which for a field
+          // holding one short number are the fill and an anti-aliased edge.
+          if (where != 'refill sheet' && !where.startsWith('form'))
+            textContrastGuideline,
+          iOSTapTargetGuideline,
+          labeledTapTargetGuideline,
+        ]) {
+          await expectLater(
+            app.tester,
+            meetsGuideline(guideline),
+            reason: where,
+          );
+        }
+      });
+      semantics.dispose();
+    });
+  }
+
+  appTest('a dose reads out as one item with its state', (app) async {
+    final semantics = app.tester.ensureSemantics();
+    await app.open(seededData());
+    expect(
+      app.tester.getSemantics(find.text('Metformin 500 mg').first),
+      isSemantics(
+        label: 'Metformin 500 mg\n1 tablet · With food\nTaken at 8:04 AM',
+        isButton: true,
+        hasTapAction: true,
+      ),
+    );
+    expect(find.bySemanticsLabel('Today, Wednesday, March 18'), findsOneWidget);
+    semantics.dispose();
+  });
+}
