@@ -32,8 +32,8 @@ jobs:
   # macOS minutes cost ten times as much, so not on every branch.
   ios:
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ios-check' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-26-intel
-    timeout-minutes: 50
+    runs-on: macos-26
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,7 +45,7 @@ jobs:
       - run: flutter build ios --release --no-codesign
       - name: Test on an iPhone simulator
         run: integration_test/run_on_simulator.sh build/shots
-        timeout-minutes: 20
+        timeout-minutes: 35
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

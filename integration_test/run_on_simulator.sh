@@ -11,7 +11,7 @@ udid=$(xcrun simctl list devices available -j | jq -r '
   [.devices | to_entries | sort_by(.key)[] | select(.key | test("iOS")) | .value[]
    | select(.name | test("^iPhone [0-9]+$"))] | last | .udid')
 xcrun simctl list devices available | grep -B 20 "$udid" | grep -E "^--|$udid"
-xcrun simctl bootstatus "$udid" -b
+xcrun simctl bootstatus "$udid" -b | tail -1
 xcrun simctl status_bar "$udid" override --time 10:20 \
   --batteryState charged --batteryLevel 100
 

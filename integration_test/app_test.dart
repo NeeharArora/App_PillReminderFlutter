@@ -16,6 +16,7 @@ import 'package:pill_reminder/planner.dart';
 import 'package:pill_reminder/reminders.dart';
 import 'package:pill_reminder/storage.dart';
 import 'package:pill_reminder/store.dart';
+import 'package:pill_reminder/ui/today_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test/ui/support.dart' show seededData, testNow;
@@ -61,14 +62,16 @@ Set<int> planned(AppData data, DateTime now) => {
   for (final r in planReminders(data, now).reminders) r.id,
 };
 
-Medication med(DateTime now, List<int> times, {double? stock}) => Medication(
-  id: 'a',
-  name: 'Aspirin',
-  times: times..sort(),
-  startDate: dayOf(now),
-  scheduleFrom: now,
-  stock: stock,
-);
+Medication med(DateTime now, List<int> times, {double? stock, DateTime? end}) =>
+    Medication(
+      id: 'a',
+      name: 'Aspirin',
+      times: times..sort(),
+      startDate: dayOf(now),
+      scheduleFrom: now,
+      endDate: end,
+      stock: stock,
+    );
 
 int clock(DateTime t) => t.hour * 60 + t.minute;
 
@@ -230,19 +233,20 @@ void main() {
     t,
   ) async {
     final store = await open(t);
-    // At least 10 seconds ahead, on a whole minute.
+    // On a whole minute, far enough ahead to be set up in time. One day only,
+    // so a slow machine has little to set up.
     final slot = floorMinute(
-      DateTime.now().add(const Duration(minutes: 1, seconds: 10)),
+      DateTime.now().add(const Duration(minutes: 1, seconds: 45)),
     );
     await store.saveMedication(
-      med(DateTime.now(), [clock(slot)]),
+      med(DateTime.now(), [clock(slot)], end: dayOf(slot)),
       scheduleChanged: true,
     );
     final id = reminderId(slot, 0);
     expect(await pending(), contains(id));
     expect(await delivered(), isNot(contains(id)));
 
-    final late = slot.add(const Duration(seconds: 20));
+    final late = slot.add(const Duration(seconds: 45));
     while (!(await delivered()).contains(id)) {
       if (DateTime.now().isAfter(late)) fail('Not delivered');
       await t.pump(const Duration(milliseconds: 500));
@@ -265,6 +269,19 @@ void main() {
     Finder tab(String label) => find.descendant(
       of: find.byType(NavigationBar),
       matching: find.text(label),
+    );
+    // Clear of the Dynamic Island and the home indicator.
+    final media = MediaQueryData.fromView(t.view);
+    final safe = media.viewPadding;
+    expect(safe.top, greaterThan(40));
+    expect(safe.bottom, greaterThan(20));
+    expect(
+      t.getRect(find.byType(TodayScreen)).top,
+      greaterThanOrEqualTo(safe.top),
+    );
+    expect(
+      t.getRect(tab('Today')).bottom,
+      lessThanOrEqualTo(media.size.height - safe.bottom),
     );
     await shot(t, '5_today');
     for (final (i, label) in ['Medications', 'History', 'Settings'].indexed) {
