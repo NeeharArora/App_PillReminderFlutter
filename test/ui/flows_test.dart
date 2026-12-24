@@ -408,9 +408,8 @@ void main() {
   group('History', () {
     appTest('ticking off a missed dose records its own time', (app) async {
       final med = testMed('Aspirin', stock: 10);
-      final data = dataWith([med]);
       final missed = testLog(med, at(8, 0, 10), DoseStatus.missed);
-      data.logs[missed.key] = missed;
+      final data = AppData(meds: {med.id: med}, logs: {missed.key: missed});
       await app.open(data);
       await app.tab('History');
       expect(find.text('0 of 1 taken'), findsNWidgets(1)); // 30 days, not 7

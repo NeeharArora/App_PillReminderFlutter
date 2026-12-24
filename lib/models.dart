@@ -26,7 +26,7 @@ enum MedForm {
 enum DoseStatus { taken, skipped, missed }
 
 String formatNumber(double n) =>
-    n.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+    n.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '');
 
 DateTime dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
 

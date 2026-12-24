@@ -54,6 +54,15 @@ class _TodayScreenState extends State<TodayScreen> {
           }),
         ),
         const SizedBox(height: 20),
+        if (store.dataUnreadable)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 16),
+            child: Text(
+              'Your saved medications could not be read, so none of their '
+              'reminders are on. Please add them again. A copy of the old data '
+              'is kept on this phone.',
+            ),
+          ),
         if (data.meds.isEmpty && doses.isEmpty && asNeededLogs.isEmpty)
           const _Welcome()
         else ...[

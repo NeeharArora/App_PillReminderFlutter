@@ -32,7 +32,6 @@ class Store extends ChangeNotifier {
   String _zone = '';
 
   Future<void> start() async {
-    await _load();
     try {
       await _reminders.init(onOpened: refresh);
     } catch (e, st) {
@@ -42,8 +41,10 @@ class Store extends ChangeNotifier {
   }
 
   Future<void> _load() async {
-    _zone = _currentZone();
     data = await _storage.load();
+    // Only once loaded: a failed read is tried again before the next change,
+    // so nothing is ever saved over data that was never read.
+    _zone = _currentZone();
     dataUnreadable = dataUnreadable || _storage.unreadable;
   }
 
@@ -120,12 +121,19 @@ class Store extends ChangeNotifier {
     }
   }
 
+  /// With [keepStock] the stored count wins over the one in [m], so a dose
+  /// taken meanwhile stays deducted.
   Future<void> saveMedication(
     Medication m, {
     required bool scheduleChanged,
+    bool keepStock = false,
   }) async {
     await _run(
-      (d) => d.saveMedication(m, now, scheduleChanged: scheduleChanged),
+      (d) => d.saveMedication(
+        keepStock ? m.copyWith(stock: d.meds[m.id]?.stock) : m,
+        now,
+        scheduleChanged: scheduleChanged,
+      ),
     );
     if (m.frequency != Frequency.asNeeded && remindersAllowed == false) {
       await enableReminders();

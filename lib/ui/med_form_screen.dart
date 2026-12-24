@@ -111,7 +111,11 @@ class _MedFormScreenState extends State<MedFormScreen> {
       // Takes in doses answered from a notification while the form was open.
       await store.tick();
       final (med, changed) = _result(store);
-      await store.saveMedication(med, scheduleChanged: changed);
+      await store.saveMedication(
+        med,
+        scheduleChanged: changed,
+        keepStock: _stockUntouched,
+      );
       if (mounted) Navigator.pop(context);
     } catch (_) {
       if (!mounted) return;
@@ -121,6 +125,10 @@ class _MedFormScreenState extends State<MedFormScreen> {
       );
     }
   }
+
+  /// The store then keeps its own count, with doses taken since this opened.
+  bool get _stockUntouched =>
+      _tracks && _stockAtOpen.isNotEmpty && _stock.text == _stockAtOpen;
 
   (Medication, bool scheduleChanged) _result(Store store) {
     final now = store.now;
@@ -144,12 +152,7 @@ class _MedFormScreenState extends State<MedFormScreen> {
       endDate: _frequency == Frequency.asNeeded ? null : _end,
       paused: live?.paused ?? old?.paused ?? false,
       scheduleFrom: now,
-      stock: !_tracks
-          ? null
-          // Left alone, the count keeps any doses taken since the form opened.
-          : live?.stock != null && _stock.text == _stockAtOpen
-          ? live!.stock
-          : parseAmount(_stock.text),
+      stock: !_tracks ? null : parseAmount(_stock.text),
       refillAt: parseAmount(_refillAt.text) ?? 7,
     );
     final changed =

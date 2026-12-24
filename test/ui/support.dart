@@ -300,7 +300,7 @@ AppData seededData() {
       times: const [7 * 60 + 30],
     ),
   ];
-  final data = AppData(meds: {for (final m in meds) m.id: m});
+  final logs = <String, DoseLog>{};
   var n = 0;
   for (var i = 30; i >= 1; i--) {
     final day = addDays(today, -i);
@@ -322,10 +322,11 @@ AppData seededData() {
               ? slot.add(Duration(minutes: n % 17))
               : null,
         );
-        data.logs[log.key] = log;
+        logs[log.key] = log;
       }
     }
   }
+  final data = AppData(meds: {for (final m in meds) m.id: m}, logs: logs);
   final ibuprofen = data.meds['ibuprofen']!;
   data.takeAsNeeded(
     ibuprofen.id,

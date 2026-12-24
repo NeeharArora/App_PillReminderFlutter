@@ -205,7 +205,7 @@ void main() {
         data.answer(data.dose(jan(d, 8)), DoseStatus.taken, jan(d, 8));
       }
       expect(data.meds['a']!.stock, 0);
-      expect([1.0, 100.0, 0.5, 2.25, 0.001].map(formatNumber), [
+      expect([1.0, 100.0, 0.5, 2.25, 0.00001].map(formatNumber), [
         '1',
         '100',
         '0.5',
