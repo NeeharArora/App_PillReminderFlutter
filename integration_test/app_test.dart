@@ -87,12 +87,22 @@ Future<void> waitFor(WidgetTester tester, bool Function() done) async {
 }
 
 /// Asks run_on_simulator.sh for a picture of the whole screen, system bars
-/// included, and waits until it is there.
+/// included, and waits until it is there. A busy Mac can take over half a
+/// minute, and a missing picture says nothing about the app, so it goes on.
 Future<void> shot(WidgetTester tester, String name) async {
   if (_shots.isEmpty) return;
   await tester.pump(const Duration(milliseconds: 700));
   final request = File('$_shots/$name.request')..createSync();
-  await waitFor(tester, () => !request.existsSync());
+  final end = DateTime.now().add(const Duration(minutes: 2));
+  while (request.existsSync()) {
+    if (DateTime.now().isAfter(end)) {
+      debugPrint('No picture of $name');
+      request.deleteSync();
+      break;
+    }
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  await tester.pumpAndSettle();
 }
 
 /// Puts what is on the screen into words, for judging it from the log alone.
