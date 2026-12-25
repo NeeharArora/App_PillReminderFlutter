@@ -28,8 +28,12 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-        run: .github/check_release_setup.sh
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          .github/check_release_setup.sh
+          export BUNDLE_ID=$(sed -n 's/.*PRODUCT_BUNDLE_IDENTIFIER = \(.*\);/\1/p' ios/Runner.xcodeproj/project.pbxproj | head -1)
+          trap 'rm -f "$RUNNER_TEMP/check.p8"' EXIT
+          python3 .github/check_apple_key.py "$RUNNER_TEMP/check.p8"
 
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
@@ -51,25 +55,51 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           set -euo pipefail
           umask 077
-          key="$RUNNER_TEMP/asc_key.p8"
-          options="$RUNNER_TEMP/export_options.plist"
-          trap 'rm -f "$key" "$options"' EXIT
-          printf '%s\n' "$ASC_PRIVATE_KEY" > "$key"
+          team=${APPLE_TEAM_ID//[[:space:]]/}
+          key_id=${ASC_KEY_ID//[[:space:]]/}
+          issuer=${ASC_ISSUER_ID//[[:space:]]/}
+          keys="$RUNNER_TEMP/keys"
+          key="$keys/AuthKey_$key_id.p8"
+          mkdir -p "$keys"
+          trap 'rm -rf "$keys"' EXIT
+          export BUNDLE_ID=$(sed -n 's/.*PRODUCT_BUNDLE_IDENTIFIER = \(.*\);/\1/p' ios/Runner.xcodeproj/project.pbxproj | head -1)
+          python3 .github/check_apple_key.py "$key"
+
+          # Signing the archive itself needs an iPhone registered at Apple. So it
+          # is only marked with what the app may do, and the export signs it.
+          archive=build/ios/archive/Runner.xcarchive
+          app="$archive/Products/Applications/Runner.app"
+          for code in "$app"/Frameworks/*; do codesign --force --sign - "$code"; done
+          codesign --force --sign - --entitlements ios/Runner/Runner.entitlements "$app"
+
+          options="$keys/export_options.plist"
           plutil -create xml1 "$options"
           plutil -insert method -string app-store-connect "$options"
-          plutil -insert destination -string upload "$options"
+          plutil -insert destination -string export "$options"
           plutil -insert signingStyle -string automatic "$options"
-          plutil -insert teamID -string "$APPLE_TEAM_ID" "$options"
+          plutil -insert teamID -string "$team" "$options"
           plutil -insert manageAppVersionAndBuildNumber -bool false "$options"
           xcodebuild -exportArchive \
-            -archivePath build/ios/archive/Runner.xcarchive \
+            -archivePath "$archive" \
             -exportPath "$RUNNER_TEMP/export" \
             -exportOptionsPlist "$options" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$key" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            -authenticationKeyID "$key_id" \
+            -authenticationKeyIssuerID "$issuer"
+
+          # Without this permission, a Focus mode would hold reminders back.
+          mkdir "$RUNNER_TEMP/signed"
+          ditto -xk "$RUNNER_TEMP"/export/*.ipa "$RUNNER_TEMP/signed"
+          signed="$RUNNER_TEMP/signed/Payload/Runner.app"
+          codesign --verify --deep --strict "$signed"
+          codesign -d --entitlements - --xml "$signed" > "$RUNNER_TEMP/entitlements.plist"
+          grep -q 'usernotifications.time-sensitive' "$RUNNER_TEMP/entitlements.plist" ||
+            { echo '::error::The signed app lacks Time Sensitive Notifications.'; exit 1; }
+
+          API_PRIVATE_KEYS_DIR="$keys" xcrun altool --upload-app --type ios \
+            --file "$RUNNER_TEMP"/export/*.ipa --apiKey "$key_id" --apiIssuer "$issuer"

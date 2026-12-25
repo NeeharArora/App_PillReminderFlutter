@@ -47,16 +47,13 @@ has two-factor authentication. As an individual, your legal name is shown as the
 seller. In some countries you can enroll only
 [in the Apple Developer app](https://developer.apple.com/help/account/membership/program-enrollment/).
 
-### 2. Choose the bundle id
+### 2. The bundle id
 
-It is the app's permanent name at Apple, such as `com.yourname.pillreminder`. It
-can't change after the first upload.
-
-1. [Register it](https://developer.apple.com/account/resources/identifiers/list)
-   as an explicit App ID. It needs no capabilities.
-2. In `ios/Runner.xcodeproj/project.pbxproj`, replace every
-   `com.example.pillReminder` with it, and commit. GitHub's web editor can do
-   this.
+`com.neehararora.pillreminder` is the app's permanent name at Apple. It is
+[registered](https://developer.apple.com/account/resources/identifiers/list) with
+the Time Sensitive Notifications capability. To publish the app under another
+account, register your own and replace it in
+`ios/Runner.xcodeproj/project.pbxproj`.
 
 ### 3. Create the app at Apple
 
@@ -90,7 +87,7 @@ In the repository, open Settings > Environments and create `app-store`.
 | `APPLE_TEAM_ID` | Team ID, from [Membership details](https://developer.apple.com/account) |
 | `ASC_KEY_ID` | Key ID |
 | `ASC_ISSUER_ID` | Issuer ID |
-| `ASC_PRIVATE_KEY` | The whole text of the `.p8` file, including the BEGIN and END lines |
+| `ASC_KEY_P8` | The whole text of the `.p8` file, including the BEGIN and END lines |
 
 ### 6. Build and upload
 
@@ -134,18 +131,11 @@ The app marks its reminders as time sensitive. iOS lets them through a Focus mod
 only if the app also has the Time Sensitive Notifications capability. Without
 it, they arrive as normal notifications.
 
-The capability is off, because
-[only paid accounts have it](https://developer.apple.com/help/account/reference/supported-capabilities-ios/)
-and turning it on would break the free install above. To turn it on with a paid
-account:
-
-1. Turn on Time Sensitive Notifications for your App ID at Apple.
-2. Add `ios/Runner/Runner.entitlements` with the key
-   `com.apple.developer.usernotifications.time-sensitive` set to true, and set
-   `CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements` in the three Runner
-   build configurations. Xcode does both when you add the capability.
-3. The release workflow archives without signing, which leaves entitlements out.
-   It would have to sign the archive too, so this needs work and a test.
+The release workflow signs with this permission, from
+`ios/Runner/Runner.entitlements`, and checks that the signed app has it. The Xcode
+project doesn't use that file, because
+[only paid accounts have the capability](https://developer.apple.com/help/account/reference/supported-capabilities-ios/)
+and it would break the free install above.
 
 ## What is already set
 
